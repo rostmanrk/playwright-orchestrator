@@ -1,26 +1,23 @@
 import { describe, it, expect, afterAll, beforeAll } from 'vitest';
-import { spawnAsync } from '../packages/core/src/helpers/spawn.js';
-import { buildTestList, canSelectWithTestList } from '../packages/core/src/helpers/test-list.js';
-import { makeGrepPatterns } from '../packages/core/src/helpers/regex.js';
-import { createRequire } from 'node:module';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { spawnAsync } from '../../packages/core/src/helpers/spawn.js';
+import { buildTestList, canSelectWithTestList } from '../../packages/core/src/helpers/test-list.js';
+import { makeGrepPatterns } from '../../packages/core/src/helpers/regex.js';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import type { TestItem } from '../packages/core/src/types/adapters.js';
+import type { TestItem } from '../../packages/core/src/types/adapters.js';
+import { createRun, playwrightCli, readJson } from '../utils/cli.js';
 
-const req = createRequire(join(process.cwd(), 'package.json'));
-const orchestratorCli = req.resolve('@playwright-orchestrator/core/cli');
-const playwrightCli = join(dirname(req.resolve('@playwright/test/package.json')), 'cli.js');
 const config = 'e2e/test-list/playwright.config.ts';
 
-const storageDir = 'test-list-integration-runs';
-let listDir: string;
+/** Holds the file storage and the test list file */
+let tempDir: string;
 let queue: TestItem[];
 
 /** Selects tests the way a batch does: with --test-list, or with the --grep fallback for Playwright < 1.56 */
 const selectors = {
     'test-list': async (tests: TestItem[]) => {
-        const listFile = join(listDir, 'list.txt');
+        const listFile = join(tempDir, 'list.txt');
         await writeFile(listFile, buildTestList(tests));
         return ['--test-list', listFile];
     },
@@ -48,26 +45,14 @@ async function listSelected(selector: keyof typeof selectors, tests: TestItem[])
 }
 
 beforeAll(async () => {
-    listDir = await mkdtemp(join(tmpdir(), 'test-list-'));
-    const create = await spawnAsync(process.execPath, [
-        orchestratorCli,
-        'create',
-        'file',
-        '--directory',
-        storageDir,
-        '--config',
-        config,
-        '--grouping',
-        'project',
-    ]);
-    const runId = create.stdout.trim();
-    expect(runId, `create failed: ${create.stderr}`).toBeTruthy();
-    queue = JSON.parse(await readFile(join(storageDir, `${runId}.queue.json`), 'utf-8')) as TestItem[];
-}, 60_000);
+    tempDir = await mkdtemp(join(tmpdir(), 'test-list-'));
+    const storageDir = join(tempDir, 'storage');
+    const runId = await createRun(['file', '--directory', storageDir], '--config', config, '--grouping', 'project');
+    queue = await readJson<TestItem[]>(join(storageDir, `${runId}.queue.json`));
+});
 
 afterAll(async () => {
-    await rm(storageDir, { recursive: true, force: true });
-    await rm(listDir, { recursive: true, force: true });
+    await rm(tempDir, { recursive: true, force: true });
 });
 
 function findTest(title: string): TestItem {

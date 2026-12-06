@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { escapeRegex, makeGrepPatterns } from '../packages/core/src/helpers/regex.js';
-import type { TestItem } from '../packages/core/src/types/adapters.js';
+import { escapeRegex, makeGrepPatterns } from '../../packages/core/src/helpers/regex.js';
+import type { TestItem } from '../../packages/core/src/types/adapters.js';
 
 function meta(file: string, titlePath: string[], children?: string[]): TestItem['meta'] {
     return {

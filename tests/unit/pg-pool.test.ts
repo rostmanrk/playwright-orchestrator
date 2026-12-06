@@ -1,11 +1,7 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { PgPool } from '../packages/pg/src/pg-pool.js';
-import type { CreateArgs } from '../packages/pg/src/create-args.js';
-
-afterEach(() => {
-    vi.restoreAllMocks();
-});
+import { PgPool } from '../../packages/pg/src/pg-pool.js';
+import type { CreateArgs } from '../../packages/pg/src/create-args.js';
 
 function makePool() {
     const args: CreateArgs = { connectionString: 'postgres://localhost:5432/test', tableNamePrefix: 'test' };

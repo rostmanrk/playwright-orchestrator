@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getAliveUntil, getDeadShardIds } from '../packages/core/src/helpers/claim.js';
+import { getAliveUntil, getDeadShardIds } from '../../packages/core/src/helpers/claim.js';
 
 describe('getAliveUntil', () => {
     it('adds the heartbeat timeout to now', () => {
