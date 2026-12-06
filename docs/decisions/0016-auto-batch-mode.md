@@ -1,3 +1,7 @@
+---
+description: "The default auto batch mode sizes each batch from the remaining test count and remaining time."
+---
+
 # 0016. Auto batch mode
 
 Status: Accepted
@@ -22,7 +26,7 @@ For each batch the handler:
 4. Stops when `remainingCount <= 0`, or when `accumulated >= remainingTime / sqrt(remainingCount)` (the time budget), or when `batch.length >= ceil(sqrt(remainingCount))` (the count cap).
 5. Also stops when the queue is empty. With `--grouping project` later claims are limited to the project of the first test of the batch.
 
-So with N tests and a total time T remaining, a batch holds at most about `sqrt(N)` tests and about `T / sqrt(N)` of predicted time. At the start of a run this gives large batches. As the queue drains both limits shrink, down to a single test at the end, which makes the shards finish at similar times. The README states this as "whichever is hit first ends the batch".
+So with N tests and a total time T remaining, a batch holds at most about `sqrt(N)` tests and about `T / sqrt(N)` of predicted time. At the start of a run this gives large batches. As the queue drains both limits shrink, down to a single test at the end, which makes the shards finish at similar times. The [user guide](../guide/batching-and-grouping.md#batching) states this as "whichever is hit first ends the batch".
 
 Every adapter keeps the counters:
 

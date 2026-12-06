@@ -47,7 +47,7 @@ npx vitest run tests/e2e/pg.test.ts --maxWorkers=1; kill $SERVER_PID
 
 - A change to `ShardHandler`, `Adapter` or `TestRunCreator` behavior must be made in all six adapters. The e2e snapshots in `tests/__snapshots__` are shared, so every adapter has to produce the same reports.
 - `TestItem.meta` is stored as JSON in every backend. SQL queries filter on `meta->projects`. Changing its shape is fine: runs can only be resumed by the CLI version that created them.
-- A SQL schema change needs a migration in the `pg`/`mysql` initializer and an "Upgrading to vX" entry in the README Migration Guide telling users to re-run `init`.
+- A SQL schema change needs a migration in the `pg`/`mysql` initializer and an "Upgrading to vX" entry in `docs/guide/migration.md` telling users to re-run `init`.
 - The file adapter takes locks in the order queue file, then config file. Never take the queue lock while holding the config lock.
 
 ### Playwright behavior the runner depends on

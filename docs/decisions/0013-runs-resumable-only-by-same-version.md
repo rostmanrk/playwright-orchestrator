@@ -1,3 +1,7 @@
+---
+description: "A run can only be resumed by the CLI version that created it, so run data can change shape without migrations. SQL schema changes still need one."
+---
+
 # 0013. Runs are resumable only by the same version
 
 Status: Accepted
@@ -19,7 +23,7 @@ The comparison is exact, so a patch release also counts as different. On a misma
 This is the rule that makes two other rules hold:
 
 - The shape of `TestItem.meta` may change freely, as may the shape of other data in a run. The JSON is stored as is in every backend, and the SQL queries filter on `meta->projects`, but no run is resumed by a version that did not write it. A change needs no migration of existing runs.
-- Persistent schema is different. The SQL tables (`pg`, `mysql`) are shared by all runs and are created by `init`, which also runs migrations ([pg-initializer.ts](../../packages/pg/src/pg-initializer.ts), [mysql-initializer.ts](../../packages/mysql/src/mysql-initializer.ts)). A change of the SQL schema therefore needs a migration in the initializer, and an "Upgrading to vX" entry in the README Migration Guide that tells users to re-run `init`. The existing entries (v1.3, v1.4, v1.6) all say this.
+- Persistent schema is different. The SQL tables (`pg`, `mysql`) are shared by all runs and are created by `init`, which also runs migrations ([pg-initializer.ts](../../packages/pg/src/pg-initializer.ts), [mysql-initializer.ts](../../packages/mysql/src/mysql-initializer.ts)). A change of the SQL schema therefore needs a migration in the initializer, and an "Upgrading to vX" entry in the [Migration guide](../guide/migration.md) that tells users to re-run `init`. The existing entries (v1.3, v1.4, v1.6) all say this.
 
 ## Consequences
 

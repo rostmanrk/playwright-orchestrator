@@ -1,6 +1,10 @@
+---
+description: "How Playwright Orchestrator works inside and why: index of the architecture pages and decision records, for contributors."
+---
+
 # Developer documentation
 
-This directory explains how Playwright Orchestrator works inside and why it is built that way. It is written for contributors. User-facing behavior, CLI options and installation are in the [project README](../README.md) and are not repeated here. Agent and tooling rules are in [CLAUDE.md](../CLAUDE.md).
+This directory explains how Playwright Orchestrator works inside and why it is built that way. It is written for contributors. User-facing behavior, CLI options and installation are in the [user guide](guide/getting-started.md) and are not repeated here. Agent and tooling rules are in [CLAUDE.md](../CLAUDE.md).
 
 ## Architecture
 

@@ -1,3 +1,7 @@
+---
+description: "Unexpected errors are written in full to a private log file. The terminal shows only the message and the log path."
+---
+
 # 0015. Private, complete error logs
 
 Status: Accepted

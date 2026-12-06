@@ -1,3 +1,7 @@
+---
+description: "A batch is claimed only while fewer batches run than workers. After an error or interrupt, claiming stops and running batches finish."
+---
+
 # 0007. Claim a batch only when a worker is free
 
 Status: Accepted

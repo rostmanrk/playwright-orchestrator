@@ -1,3 +1,7 @@
+---
+description: "Claims record the shard that took a test, and heartbeats let other shards detect a dead shard and take its work back."
+---
+
 # 0006. Claims and heartbeat for dead shard detection
 
 Status: Accepted

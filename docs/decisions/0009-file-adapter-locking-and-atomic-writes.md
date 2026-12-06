@@ -1,3 +1,7 @@
+---
+description: "The file adapter locks the queue file, then the config file, and writes every file atomically."
+---
+
 # 0009. File adapter locking and atomic writes
 
 Status: Accepted

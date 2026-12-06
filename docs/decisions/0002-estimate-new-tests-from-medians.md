@@ -1,3 +1,7 @@
+---
+description: "A test without history is estimated from the median EMA of its file, then of its projects, then from its timeout."
+---
+
 # 0002. Estimate new tests from medians
 
 Status: Accepted

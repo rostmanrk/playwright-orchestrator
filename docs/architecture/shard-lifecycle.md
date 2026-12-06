@@ -1,3 +1,7 @@
+---
+description: "How a shard registers, sends heartbeats, claims work, recovers work from dead shards, repeats runs and stops on signals."
+---
+
 # Shard lifecycle
 
 A shard is one `run` process. This page covers how it registers, proves it is alive, claims work, recovers work from dead shards, and stops. The entry point is `TestRunner.runTests` in [test-runner.ts](../../packages/core/src/runner/test-runner.ts). The storage side is the `ShardHandler` interface in [shard-handler.ts](../../packages/core/src/adapters/shard-handler.ts).
