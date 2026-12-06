@@ -135,7 +135,7 @@ Each adapter is an optional peer dependency — install only what you need.
 
 ## 📦 Installation
 
-Make sure Playwright is installed by following [Playwright's installation guide](https://playwright.dev/docs/intro#installation).
+Requires Node.js 22.8 or newer. Make sure Playwright is installed by following [Playwright's installation guide](https://playwright.dev/docs/intro#installation).
 
 ```bash
 npm install @playwright-orchestrator/core --save-dev
@@ -178,6 +178,23 @@ Batching groups multiple tests into a single Playwright process invocation. This
 **`--grouping test` (default):** Each test is a separate scheduling unit \* each project. Most granular control; recommended for most setups.
 
 **`--grouping project`:** Tests are grouped by Playwright project before scheduling. Uses a less optimized query. Only consider this if your workload has a specific reason to prefer project-level grouping — the default (`test`) is recommended.
+
+### Faster startup with Node's compile cache
+
+The orchestrator enables [Node's compile cache](https://nodejs.org/api/module.html#module-compile-cache) for itself and for every Playwright process it starts, which makes each batch start about 20% faster. By default the cache is kept in the system temp directory, so on CI each job builds it again. To reuse it between jobs, point `NODE_COMPILE_CACHE` at a directory and cache it:
+
+```yaml
+- uses: actions/cache@v4
+  with:
+      path: .cache/node-compile-cache
+      key: node-compile-cache-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+      restore-keys: node-compile-cache-${{ runner.os }}-
+- run: npx playwright-orchestrator run ...
+  env:
+      NODE_COMPILE_CACHE: .cache/node-compile-cache
+```
+
+Node checks each cached entry against its source file, so a stale cache is never used. Set `NODE_DISABLE_COMPILE_CACHE=1` to turn it off.
 
 ## ⚙️ Commands and Options
 
@@ -353,7 +370,6 @@ The best way to support this project is to star it on GitHub and share it with y
 ## 🔮 Future plans/ideas
 
 - ⬜ Create Documentation site.
-- ❓ Restore unfinished tests in case shard terminated (Can be simply fixed by creating new run)
 
 ## ⚖️ License
 

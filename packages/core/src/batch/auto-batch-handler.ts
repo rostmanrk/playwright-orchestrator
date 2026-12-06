@@ -9,11 +9,13 @@ export class AutoBatchHandler extends BaseBatchHandler implements BatchHandler {
     async getNextBatch(config: TestRunConfig): Promise<TestItem[] | undefined> {
         const batch: TestItem[] = [];
         let accumulated = 0;
+        const counters = await this.getCounters(config);
 
         while (true) {
             if (batch.length > 0) {
-                const { remainingCount, remainingTime } = await this.getCounters(config);
-                if (remainingCount === 0) break;
+                const remainingCount = counters.remainingCount - batch.length;
+                const remainingTime = counters.remainingTime - accumulated;
+                if (remainingCount <= 0) break;
                 const budget = remainingTime / Math.sqrt(remainingCount);
                 const cap = Math.ceil(Math.sqrt(remainingCount));
                 if (accumulated >= budget || batch.length >= cap) break;

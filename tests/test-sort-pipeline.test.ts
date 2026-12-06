@@ -143,40 +143,6 @@ describe('BaseTestRunCreator sort order', () => {
         expect(creator.savedTests[0].testId).toBe('[chrome] a.spec.ts > test a'); // 150 > 130
     });
 
-    it('new test (no history) uses timeout as sort value', async () => {
-        const runInfo = makeRunInfo({
-            'a.spec.ts': {
-                '1:1': {
-                    new: {
-                        timeout: 5000,
-                        projects: ['chrome'],
-                        annotations: [],
-                        children: undefined,
-                        titlePath: TITLE_PATH,
-                    },
-                },
-            },
-            'b.spec.ts': {
-                '1:1': {
-                    known: {
-                        timeout: 3000,
-                        projects: ['chrome'],
-                        annotations: [],
-                        children: undefined,
-                        titlePath: TITLE_PATH,
-                    },
-                },
-            },
-        });
-        const creator = makeCreator(runInfo);
-        // a has no history — uses timeout=5000
-        creator.testInfoMap.set('[chrome] b.spec.ts > known', { ema: 3000, fails: 0 });
-
-        await creator.create({ runId: 'r', args: [], options: makeOptions() });
-
-        expect(creator.savedTests[0].testId).toBe('[chrome] a.spec.ts > new'); // 5000 > 3000
-    });
-
     it('order field is 1-indexed and ascending in result array', async () => {
         const runInfo = makeRunInfo({
             'a.spec.ts': {
@@ -210,6 +176,100 @@ describe('BaseTestRunCreator sort order', () => {
 
         expect(creator.savedTests[0].order).toBe(1);
         expect(creator.savedTests[1].order).toBe(2);
+    });
+});
+
+type EstimateEntry = { file: string; title: string; timeout?: number; project?: string; children?: string[] };
+
+/** Creates a run with project grouping and returns each test's sort value by its `[project] file > title` ID. */
+async function getEstimates(entries: EstimateEntry[], history: Record<string, number>) {
+    const testRun: ReporterTestRunInfo['testRun'] = {};
+    entries.forEach(({ file, title, timeout = 5000, project = 'chrome', children }, index) => {
+        testRun[file] ??= {};
+        testRun[file][`${index + 1}:1`] = {
+            [title]: { timeout, projects: [project], annotations: [], children, titlePath: [title] },
+        };
+    });
+    const creator = makeCreator(makeRunInfo(testRun));
+    for (const [testId, ema] of Object.entries(history)) creator.testInfoMap.set(testId, { ema, fails: 0 });
+    await creator.create({ runId: 'r', args: [], options: makeOptions() });
+    return Object.fromEntries(creator.savedTests.map((test) => [test.testId, test.ema]));
+}
+
+describe('BaseTestRunCreator estimates for tests with no history', () => {
+    it('uses the timeout when no test has history', async () => {
+        const estimates = await getEstimates([{ file: 'a.spec.ts', title: 'new', timeout: 7000 }], {});
+        expect(estimates['[chrome] a.spec.ts > new']).toBe(7000);
+    });
+
+    it("uses the median of the file's known tests", async () => {
+        const estimates = await getEstimates(
+            [
+                { file: 'a.spec.ts', title: 'one' },
+                { file: 'a.spec.ts', title: 'two' },
+                { file: 'a.spec.ts', title: 'three' },
+                { file: 'a.spec.ts', title: 'new' },
+                { file: 'b.spec.ts', title: 'other' },
+            ],
+            {
+                '[chrome] a.spec.ts > one': 100,
+                '[chrome] a.spec.ts > two': 200,
+                '[chrome] a.spec.ts > three': 600,
+                '[chrome] b.spec.ts > other': 4000,
+            },
+        );
+        expect(estimates['[chrome] a.spec.ts > new']).toBe(200);
+    });
+
+    it("falls back to the median of the project's known tests", async () => {
+        const estimates = await getEstimates(
+            [
+                { file: 'a.spec.ts', title: 'one' },
+                { file: 'b.spec.ts', title: 'two' },
+                { file: 'c.spec.ts', title: 'other project', project: 'firefox' },
+                { file: 'd.spec.ts', title: 'new' },
+            ],
+            {
+                '[chrome] a.spec.ts > one': 100,
+                '[chrome] b.spec.ts > two': 300,
+                '[firefox] c.spec.ts > other project': 4000,
+            },
+        );
+        expect(estimates['[chrome] d.spec.ts > new']).toBe(200);
+    });
+
+    it('never estimates more than the timeout', async () => {
+        const estimates = await getEstimates(
+            [
+                { file: 'a.spec.ts', title: 'known' },
+                { file: 'a.spec.ts', title: 'new', timeout: 1000 },
+            ],
+            { '[chrome] a.spec.ts > known': 4000 },
+        );
+        expect(estimates['[chrome] a.spec.ts > new']).toBe(1000);
+    });
+
+    it('multiplies the median by the number of tests in a new serial group', async () => {
+        const estimates = await getEstimates(
+            [
+                { file: 'a.spec.ts', title: 'known' },
+                { file: 'a.spec.ts', title: 'group', children: ['one', 'two', 'three'] },
+            ],
+            { '[chrome] a.spec.ts > known': 100 },
+        );
+        expect(estimates['[chrome] a.spec.ts > group']).toBe(300);
+    });
+
+    it('leaves known serial groups out of the medians', async () => {
+        const estimates = await getEstimates(
+            [
+                { file: 'a.spec.ts', title: 'known' },
+                { file: 'a.spec.ts', title: 'group', children: ['one', 'two'] },
+                { file: 'a.spec.ts', title: 'new' },
+            ],
+            { '[chrome] a.spec.ts > known': 100, '[chrome] a.spec.ts > group': 4000 },
+        );
+        expect(estimates['[chrome] a.spec.ts > new']).toBe(100);
     });
 });
 
