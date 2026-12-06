@@ -230,31 +230,28 @@ describe('AutoBatchHandler.getNextBatch', () => {
     });
 
     it('stops at count cap ceil(sqrt(N))', async () => {
-        // N=4: cap=2, budget=4000/sqrt(4)=2000.
-        // After test1 (accumulated=1000): 1000 < 2000 and 1 < 2 → take test2.
-        // N=2: cap=ceil(sqrt(2))=2, budget=40000/sqrt(2)≈28284.
-        // After test2 (accumulated=2000): batch.length=2 >= cap=2 → stop by cap (budget not reached).
-        mock.getRemainingCounters
-            .mockResolvedValueOnce({ remainingCount: 4, remainingTime: 4000 })
-            .mockResolvedValue({ remainingCount: 2, remainingTime: 40000 });
+        // Counters are read once, before the batch: N=5, T=41000.
+        // After a: N=4, T=40000, cap=2, budget=40000/2=20000, accumulated=1000 → take b.
+        // After b: N=3, T=39000, cap=ceil(sqrt(3))=2, budget≈22517 → stop by cap (budget not reached).
+        mock.getRemainingCounters.mockResolvedValue({ remainingCount: 5, remainingTime: 41000 });
         mock.getNextTest
             .mockResolvedValueOnce(makeTest('a', 'chrome', 1000))
-            .mockResolvedValueOnce(makeTest('b', 'chrome', 1000));
+            .mockResolvedValueOnce(makeTest('b', 'chrome', 1000))
+            .mockResolvedValueOnce(makeTest('c', 'chrome', 1000));
 
         const result = await handler.getNextBatch(configAuto());
         expect(result!.map((t) => t.testId)).toEqual(['a', 'b']);
     });
 
     it('stops at duration budget T/sqrt(N)', async () => {
-        // N=4, T=8000: budget=4000, cap=2.
-        // After test1 (ema=3000): accumulated=3000 < 4000 → take test2.
-        // After test2 (ema=2000): accumulated=5000 >= 4000 → stop.
-        mock.getRemainingCounters
-            .mockResolvedValueOnce({ remainingCount: 4, remainingTime: 8000 })
-            .mockResolvedValue({ remainingCount: 2, remainingTime: 3000 });
+        // Counters are read once, before the batch: N=17, T=19000.
+        // After a (ema=3000): N=16, T=16000, cap=4, budget=16000/4=4000, accumulated=3000 → take b.
+        // After b (ema=2000): N=15, T=14000, cap=4, budget≈3615, accumulated=5000 → stop by budget.
+        mock.getRemainingCounters.mockResolvedValue({ remainingCount: 17, remainingTime: 19000 });
         mock.getNextTest
             .mockResolvedValueOnce(makeTest('a', 'chrome', 3000))
-            .mockResolvedValueOnce(makeTest('b', 'chrome', 2000));
+            .mockResolvedValueOnce(makeTest('b', 'chrome', 2000))
+            .mockResolvedValueOnce(makeTest('c', 'chrome', 2000));
 
         const result = await handler.getNextBatch(configAuto());
         expect(result!.map((t) => t.testId)).toEqual(['a', 'b']);
@@ -267,12 +264,18 @@ describe('AutoBatchHandler.getNextBatch', () => {
         expect(result).toBeUndefined();
     });
 
-    it('stops when remainingCount reaches 0 mid-batch', async () => {
-        mock.getNextTest.mockResolvedValueOnce(makeTest('a', 'chrome', 5000));
-        mock.getRemainingCounters.mockResolvedValueOnce({ remainingCount: 0, remainingTime: 0 });
+    it('reads the counters once per batch', async () => {
+        // N=16: cap=4 and the budget is never reached, so the batch ends when the queue is empty
+        mock.getRemainingCounters.mockResolvedValue({ remainingCount: 16, remainingTime: 160000 });
+        mock.getNextTest
+            .mockResolvedValueOnce(makeTest('a', 'chrome', 1000))
+            .mockResolvedValueOnce(makeTest('b', 'chrome', 1000))
+            .mockResolvedValueOnce(makeTest('c', 'chrome', 1000))
+            .mockResolvedValueOnce(undefined);
 
         const result = await handler.getNextBatch(configAuto());
-        expect(result).toHaveLength(1);
+        expect(result!.map((t) => t.testId)).toEqual(['a', 'b', 'c']);
+        expect(mock.getRemainingCounters).toHaveBeenCalledTimes(1);
     });
 
     it('uses project affinity: subsequent calls use first test project', async () => {
