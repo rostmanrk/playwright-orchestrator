@@ -61,45 +61,15 @@ npx vitest run tests/e2e/pg.test.ts --maxWorkers=1; kill $SERVER_PID
 - ESM throughout: relative imports use `.js` extensions. `playwright-tools/annotations.cts` is CommonJS on purpose (it is imported by user test files as `@playwright-orchestrator/core/annotations`); keep it `.cts`.
 - Commits follow Conventional Commits with an optional adapter scope, e.g. `fix(redis): …`.
 
-## Architecture
+## Architecture and decisions
 
-### Execution flow
+Design docs live in `docs/` (index: `docs/README.md`). Read the page for the area you change:
 
-**`create`** → `PlaywrightRunInfoLoader` runs `playwright test --list` with `run-info-reporter`, where `RunBuilder` collects each test (or serial group) with its projects, timeout, annotations and title path → `BaseTestRunCreator` sorts by failure-adjusted EMA → saves the ordered queue → prints `runId`.
+- `docs/architecture/overview.md`: packages, `create`/`run` flow, DI containers, plugin loading
+- `docs/architecture/scheduling.md`: EMA, new-test estimates, batch modes
+- `docs/architecture/test-selection.md`: test IDs, `--test-list` and `--grep`
+- `docs/architecture/shard-lifecycle.md`: heartbeat, claims, repeat runs, signals
+- `docs/architecture/test-status.md`: how pass/fail is decided
+- `docs/architecture/adapters.md`: adapter contract, per-backend storage, adding an adapter
 
-**`run`** (`runner/test-runner.ts`) → `startShard` → browser servers and web servers → global setup and setup projects → loop: the batch handler for `--batch-mode` claims a batch, a `playwright test` process (`helpers/run-playwright.ts`) runs it, `test-result-reporter` streams JSON lines that `TestEventHandler` turns into saved results → teardown → `finishShard`.
-
-- Tests are selected with `--test-list` (`helpers/test-list.ts`), or with exact `--grep` patterns (`helpers/regex.ts`) on older Playwright.
-- The first SIGINT/SIGTERM stops batches gracefully (`helpers/register-on-exit.ts`); a second one exits immediately.
-- Running a finished run starts a repeat run that re-queues failed tests.
-
-### Dependency injection and plugins
-
-- Each command gets its own Inversify container from `handle()` in `commands/command-hoc.ts`. When the command ends, the container is unbound and `@preDestroy` hooks run, closing browsers and web servers.
-- Tokens are in `symbols.ts` (`SYMBOLS`), and `run` binds its services in `registerServices()` in `commands/run.ts`.
-- Adapters are loaded at runtime from the list in `plugins-list.ts` (`helpers/plugin.ts`). Each one exports `register(container, options)` to bind its classes and `createOptions(command)` to add its CLI options.
-
-### EMA scheduling
-
-`calculateEMA` in `adapters/base-adapter.ts`, and the failure adjustment in `adapters/base-test-run-creator.ts`, which sorts longest first:
-
-```
-EMA = current * k + prev_ema * (1 - k)   where k = 2 / (window + 1)
-adjusted = EMA * (failure_count / history_window + 1)
-```
-
-### Test ID format
-
-Built in `helpers/get-test-id.ts`. The `[project] ` prefix is only added with `--grouping project`:
-
-1. Custom annotation: `[project] {custom_id}`, set with `id()` from `@playwright-orchestrator/core/annotations`
-2. Serial group: `[project] {file} > {group_title}`
-3. File-level serial: `[project] {file}`
-4. Regular test: `[project] {file} > {title}`
-
-### Adding a storage adapter
-
-1. Create `packages/{name}/` with its own `package.json` (`packages/file` is the simplest example)
-2. Implement `Adapter`, `Initializer`, `ShardHandler` and `TestRunCreator` (extend `BaseAdapter` and `BaseTestRunCreator`)
-3. Export `register(container, options)` and `createOptions(command)`
-4. Add the package name to `packages/core/src/plugins-list.ts`, and an e2e test in `tests/e2e/` plus a job in `.github/workflows/pr.yml`
+`docs/decisions/` holds ADRs. A change to a documented decision updates or supersedes its ADR in the same PR. Code comments explain only what the code cannot; rationale goes in the ADR.

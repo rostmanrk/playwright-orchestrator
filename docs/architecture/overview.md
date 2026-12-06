@@ -1,0 +1,78 @@
+# Overview
+
+Playwright Orchestrator splits Playwright tests across shards and workers. Every shard runs the same `run` command and pulls work from a shared queue in a storage backend. Tests are ordered by an exponential moving average (EMA) of their past durations and failures. For user-facing behavior see the [README](../../README.md#how-it-works).
+
+## Packages
+
+| Package                                        | Role                                                                |
+| ---------------------------------------------- | ------------------------------------------------------------------- |
+| [packages/core](../../packages/core)           | CLI, runner, scheduling, adapter interfaces and shared base classes |
+| [packages/file](../../packages/file)           | Storage in local JSON files. The simplest adapter                   |
+| [packages/pg](../../packages/pg)               | PostgreSQL                                                          |
+| [packages/mysql](../../packages/mysql)         | MySQL                                                               |
+| [packages/mongo](../../packages/mongo)         | MongoDB                                                             |
+| [packages/dynamo-db](../../packages/dynamo-db) | DynamoDB                                                            |
+| [packages/redis](../../packages/redis)         | Redis                                                               |
+
+The adapters are described in [adapters.md](adapters.md).
+
+## The `create` flow
+
+`create` prepares a run and prints its `runId`. It does not run any test.
+
+1. [create.ts](../../packages/core/src/commands/create.ts) parses the options and calls `TestRunCreator.create`. `--batch-target` is required for the `time` and `count` batch modes.
+2. [PlaywrightRunInfoLoader](../../packages/core/src/adapters/playwright-run-info-loader.ts) runs `playwright test --list` with the [run-info-reporter](../../packages/core/src/playwright-tools/run-info-reporter.ts) and reads one JSON line with the config and the test tree.
+3. [RunBuilder](../../packages/core/src/playwright-tools/run-builder.ts) collects each test, or each serial group as one entry, with its projects, timeout, annotations, children and title path. A test that exists in several projects is one entry with several projects.
+4. [BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts) turns the entries into `TestItem`s (one per test, or one per test and project with `--grouping project`), drops projects that are only dependencies or teardowns, rejects duplicate test IDs, loads the history from storage and sorts the tests. See [scheduling.md](scheduling.md).
+5. The adapter saves the run, the sorted queue and the remaining-work counters, and the CLI prints the `runId`.
+
+## The `run` flow
+
+[run.ts](../../packages/core/src/commands/run.ts) validates the options, binds the services and calls `TestRunner.runTests` in [test-runner.ts](../../packages/core/src/runner/test-runner.ts).
+
+1. `startShard` registers the shard and returns the run config. If the run was finished, this starts a repeat run. See [shard-lifecycle.md](shard-lifecycle.md).
+2. The runner stops if the run was created by a different CLI version ([ADR 0013](../decisions/0013-runs-resumable-only-by-same-version.md)).
+3. The heartbeat starts. From here on `finishShard` always runs.
+4. Browser servers and web servers start in parallel ([browser-manager.ts](../../packages/core/src/runner/browser-manager.ts), [web-server-manager.ts](../../packages/core/src/runner/web-server-manager.ts)). A temporary Playwright config is written that disables the web server, global setup and project dependencies, and points projects at the browser servers.
+5. [GlobalSetupManager](../../packages/core/src/runner/global-setup-manager.ts) runs global setup and the setup projects. Its teardown runs even if setup fails part way.
+6. The batch loop claims batches while a worker slot is free. The batch handler (`--batch-mode`) claims tests through the `ShardHandler`. See [scheduling.md](scheduling.md).
+7. For each batch, [run-playwright.ts](../../packages/core/src/helpers/run-playwright.ts) spawns `playwright test` with `--workers 1` and two reporters: `blob` and [test-result-reporter](../../packages/core/src/playwright-tools/test-result-reporter.ts). The reporter prints one JSON line per test begin and end.
+8. [TestEventHandler](../../packages/core/src/runner/test-event-handler.ts) parses the lines. When Playwright exits, it decides each test's status and saves the results through the adapter. See [test-status.md](test-status.md).
+9. After the loop, teardown runs, the summary is printed and `finishShard` marks the run finished.
+
+Running `run` on a finished run starts a repeat run: failed tests, tests whose shard died, and tests never claimed go back on the queue.
+
+## Dependency injection
+
+- [command-hoc.ts](../../packages/core/src/commands/command-hoc.ts) `handle()` creates an Inversify container for each command invocation. When the command ends it calls `unbindAllAsync`, which runs `@preDestroy` hooks. This is how browsers, web servers, database pools and clients are closed. On an error, `handle()` writes the full error to a private log file in the temp directory ([ADR 0015](../decisions/0015-private-complete-error-logs.md)).
+- Tokens are in [symbols.ts](../../packages/core/src/symbols.ts) (`SYMBOLS`).
+- `run` binds its services in `registerServices()` in [run.ts](../../packages/core/src/commands/run.ts). The four batch handlers are bound by name (`BatchMode`) and resolved through `BatchHandlerFactory`.
+- The adapter's `register` function binds `Adapter`, `Initializer`, `ShardHandler` and `TestRunCreator`.
+
+Why a container per command and runtime plugins: [ADR 0014](../decisions/0014-per-command-di-container-runtime-plugins.md).
+
+## Plugins
+
+Storage adapters are optional peer dependencies. [plugins-list.ts](../../packages/core/src/plugins-list.ts) lists their names. [plugin.ts](../../packages/core/src/helpers/plugin.ts) imports `@playwright-orchestrator/{name}` at runtime for each entry and skips packages that are not installed. Each adapter exports:
+
+- `register(container, options)`: binds the adapter classes in the container.
+- `createOptions(command)`: adds the adapter's CLI options to its subcommand, for example `run pg` or `create redis`.
+
+Adding an adapter is covered in [adapters.md](adapters.md#adding-a-storage-adapter).
+
+## Source tree
+
+| Path under `packages/core/src`                                | Contents                                                                        |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| [commands/](../../packages/core/src/commands)                 | CLI commands (`init`, `create`, `run`, `create-report`), the `handle()` wrapper |
+| [runner/](../../packages/core/src/runner)                     | `TestRunner`, event handler, browser, web server and global setup managers      |
+| [batch/](../../packages/core/src/batch)                       | Batch handlers for `off`, `count`, `time` and `auto`                            |
+| [adapters/](../../packages/core/src/adapters)                 | Adapter interfaces, `BaseAdapter`, `BaseTestRunCreator`, run info loader        |
+| [helpers/](../../packages/core/src/helpers)                   | Test IDs, test list, grep patterns, spawning Playwright, claims, signals        |
+| [playwright-tools/](../../packages/core/src/playwright-tools) | Code that runs inside Playwright: reporters, `RunBuilder`, `annotations.cts`    |
+| [reporters/](../../packages/core/src/reporters)               | Report output for `create-report`                                               |
+| [types/](../../packages/core/src/types)                       | Shared types and the `RunStatus` and `TestStatus` values                        |
+
+`playwright-tools/annotations.cts` is CommonJS on purpose: user test files import it as `@playwright-orchestrator/core/annotations`.
+
+Tests live in [tests/](../../tests): `unit` (no processes), `integration` (spawn the built CLI and Playwright) and `e2e` (every storage adapter). The e2e suite shared by all adapters is [storage-suite.ts](../../tests/utils/storage-suite.ts).
