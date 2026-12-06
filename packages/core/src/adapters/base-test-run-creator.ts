@@ -122,10 +122,18 @@ export abstract class BaseTestRunCreator implements TestRunCreator {
             addDuration(fileDurations, test.meta.file, ema);
             for (const project of test.meta.projects) addDuration(projectDurations, project, ema);
         }
+        const fileMedians = new Map([...fileDurations].map(([file, durations]) => [file, median(durations)]));
+        // Keyed by the test's project list, since a test with several projects pools all of them
+        const projectMedians = new Map<string, number | undefined>();
+        const getProjectMedian = (projects: string[]) => {
+            const key = projects.join('\n');
+            if (!projectMedians.has(key)) {
+                projectMedians.set(key, median(projects.flatMap((project) => projectDurations.get(project) ?? [])));
+            }
+            return projectMedians.get(key);
+        };
         return (test: TestItem): number => {
-            const perTest =
-                median(fileDurations.get(test.meta.file) ?? []) ??
-                median(test.meta.projects.flatMap((project) => projectDurations.get(project) ?? []));
+            const perTest = fileMedians.get(test.meta.file) ?? getProjectMedian(test.meta.projects);
             if (perTest === undefined) return test.timeout;
             return Math.min(perTest * (test.meta.children?.length ?? 1), test.timeout);
         };
