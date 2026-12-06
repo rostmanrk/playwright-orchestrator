@@ -21,7 +21,6 @@ function runCallbacks() {
 
 function onSignal(signal: NodeJS.Signals) {
     const exitCode = 128 + constants.signals[signal];
-    // The first signal lets interrupt handlers stop gracefully; a second one, or one with no handlers, exits at once
     if (!interrupted && interruptHandlers.size > 0) {
         interrupted = true;
         process.exitCode = exitCode;

@@ -23,7 +23,7 @@ export default class TestResultReporter implements Reporter {
             test: {
                 ...pick(test, ...TestCaseKeys),
                 location: pick(test.location, ...TestLocationKeys),
-                // ok() ignores interrupted results, so a test stopped by a signal would count as passed
+                // test.ok() is true for interrupted results
                 ok: result.status !== 'interrupted' && test.ok(),
                 testId: getTestId({
                     project: this.grouping === Grouping.Project ? project : undefined,

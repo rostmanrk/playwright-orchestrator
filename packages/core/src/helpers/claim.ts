@@ -11,12 +11,7 @@ export function getAliveUntil(heartbeatTimeout: number, now = Date.now()): numbe
     return now + heartbeatTimeout;
 }
 
-/**
- * Shards whose claimed tests a repeat run queues again: those without a heartbeat since `aliveUntil`, and the
- * current shard. The current shard has only just started, so tests claimed under its id come from an earlier
- * process with the same id, e.g. a CI retry. `finished` is not used: CI reuses shard ids, so a shard
- * that finished the first run may be running the repeat run.
- */
+/** Shards whose claims a repeat run re-queues: expired ones and the current shard (docs/decisions/0006) */
 export function getDeadShardIds(
     shards: TestRun['shards'] | undefined,
     currentShardId: string,

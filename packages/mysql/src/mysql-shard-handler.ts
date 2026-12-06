@@ -125,7 +125,6 @@ export class MySQLShardHandler implements ShardHandler {
             }
             const { updated: updatedBefore, status: statusBefore, shards } = result[0];
             if (statusBefore === RunStatus.Finished) {
-                // Claimed tests without a result whose shard died
                 await client.query({
                     sql: `UPDATE ?? SET status = ?, updated = CURRENT_TIMESTAMP
                         WHERE run_id = UUID_TO_BIN(?) AND status = ? AND meta->>'$.shardId' IN (?)`,
@@ -172,7 +171,6 @@ export class MySQLShardHandler implements ShardHandler {
                     WHERE id = UUID_TO_BIN(?) AND JSON_EXTRACT(shards, ?) IS NULL`,
                 values: [this.configTable, shardPath, shardId, runId, shardPath],
             });
-            // Also for a shard with the same id, which keeps its record
             await client.query({
                 sql: `UPDATE ?? SET shards = JSON_SET(shards, ?, ?) WHERE id = UUID_TO_BIN(?)`,
                 values: [

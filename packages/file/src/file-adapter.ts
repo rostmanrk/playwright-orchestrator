@@ -96,8 +96,7 @@ export class FileAdapter extends BaseAdapter {
             });
             await writeFileAtomic(resultsFile, JSON.stringify(results, null, 2));
         });
-        // The test has a result, so a repeat run no longer needs to queue it again.
-        // The claimed file is guarded by the queue lock, taken here while holding no other lock.
+        // Takes the queue lock; no other lock is held here
         const claimedFile = getClaimedRunPath(this.dir, runId);
         await withLock(getRunIdFilePath(this.dir, runId), async () => {
             const claimed = await readClaimedTests(claimedFile);

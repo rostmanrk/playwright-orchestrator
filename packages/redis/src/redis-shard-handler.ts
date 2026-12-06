@@ -10,8 +10,7 @@ const TESTS = 'T';
 const TEST_RUN = 'TR';
 
 /**
- * Records a popped test in the run's hash of claimed tests (KEYS[1]) until its result is saved,
- * so a repeat run can queue it again if its shard dies, with the claiming shard in KEYS[2].
+ * Records a popped test in the run's hash of claimed tests (KEYS[1]), with the claiming shard in KEYS[2].
  * ARGV[1] is the TTL, ARGV[2] the shard id.
  * The item is kept as the raw string: decoding and encoding it with cjson would corrupt empty arrays.
  */
@@ -121,10 +120,7 @@ return nil`;
 
         if (status === RunStatus.Finished) {
             const queueKey = `${this._namePrefix}:${TESTS}:${runId}`;
-            // Atomic CAS: only the shard that wins the Finished→RepeatRun transition
-            // moves the failed list and resets the counter keys. No cjson re-encode of
-            // the config JSON — counters are stored as plain string keys to avoid the
-            // cjson empty-array→object corruption bug.
+            // Atomic Finished→RepeatRun CAS; counters are plain keys to avoid cjson (docs/decisions/0010)
             const script = `
 local current = redis.call('GET', KEYS[1])
 if current ~= ARGV[1] then return 0 end
@@ -168,7 +164,6 @@ return 1`;
                 .set(updatedKey, new Date().getTime(), { EX: this.ttl })
                 .exec();
         }
-        // Also for a shard with the same id, which keeps its record
         const multi = client
             .multi()
             .hSet(this.heartbeatsKey(runId), this.heartbeatEntry())

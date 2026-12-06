@@ -103,11 +103,7 @@ export abstract class BaseTestRunCreator implements TestRunCreator {
             .map((test, i) => ({ ...test, order: reverse ? tests.length - i : i + 1 }));
     }
 
-    /**
-     * Estimates a test with no history from known tests: the median of its file, then of its projects, then its
-     * timeout. Serial groups are left out of the medians, since their EMA covers all of their tests, and a new serial
-     * group is estimated as the median times its number of tests. An estimate never exceeds the timeout.
-     */
+    /** Estimates tests with no history (docs/decisions/0002) */
     private createNewTestEstimator(tests: TestItem[], testInfoMap: Map<string, TestSortItem>) {
         const fileDurations = new Map<string, number[]>();
         const projectDurations = new Map<string, number[]>();

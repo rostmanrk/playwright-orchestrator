@@ -83,14 +83,13 @@ export class RedisAdapter extends BaseAdapter {
             JSON.parse(el),
         );
         const report = this.buildReport(test, item, newEma, history);
-        // Keyed by test so a repeat run replaces the earlier result instead of adding another one
+        // Keyed by test: a repeat run replaces the earlier result
         const reportKey = `${this._namePrefix}:${TEST_RUN}:${runId}:reports`;
         const pipeline = client
             .multi()
             .set(`${baseTestInfoKey}:fails`, report.fails, updateOptions)
             .hSet(reportKey, test.testId, JSON.stringify({ ...report, testId: test.testId }))
             .expire(reportKey, this.ttl)
-            // The test has a result, so a repeat run no longer needs to queue it again
             .hDel(`${this._namePrefix}:${TESTS}:${runId}:claimed`, test.testId)
             .hDel(`${this._namePrefix}:${TESTS}:${runId}:claimed:shard`, test.testId);
         if (item.status === TestStatus.Failed) {

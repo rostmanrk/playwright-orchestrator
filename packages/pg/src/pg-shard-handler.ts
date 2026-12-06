@@ -97,7 +97,6 @@ export class PgShardHandler implements ShardHandler {
             }
             const { updated: updatedBefore, status: statusBefore, shards } = result.rows[0];
             if (statusBefore === RunStatus.Finished) {
-                // Claimed tests without a result whose shard died
                 await client.query({
                     text: `UPDATE ${this.testsTable}
                     SET status = $3, updated = NOW()
@@ -133,7 +132,6 @@ export class PgShardHandler implements ShardHandler {
                     });
                 }
             }
-            // A shard with the same id keeps its record, with a new aliveUntil
             await client.query({
                 text: `UPDATE ${this.configTable}
                 SET shards = jsonb_set(

@@ -71,8 +71,7 @@ export class DynamoDbShardHandler implements ShardHandler {
             { '#shards': Fields.Shards, '#shardId': shardId },
             { ':shard': { shardId, started: Date.now() } },
         );
-        // Also for a shard with the same id, which keeps its record. A separate update: DynamoDB rejects setting
-        // the shard and a field inside it in one expression.
+        // Separate update: DynamoDB rejects setting a map and a field inside it in one expression
         await this.heartbeat();
         return testRun.config;
     }

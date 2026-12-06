@@ -58,7 +58,6 @@ export class TestRunner {
                     'Until then tests are selected with --grep, which is less exact than --test-list. Please upgrade Playwright.',
             );
         }
-        // The shard is started, so finish it even when setup or teardown fails
         const stopHeartbeat = this.startHeartbeat();
         try {
             await this.setupAndRunTests(config);
@@ -80,7 +79,6 @@ export class TestRunner {
         if (config.configFile) {
             this.cleanupFs.add(config.configFile);
         }
-        // Teardown also runs when setup fails part way, to undo what it did
         try {
             await this.globalSetupManager.runSetup(config, browsers);
             await this.runTestsUntilAvailable(config, browsers);
@@ -116,8 +114,6 @@ export class TestRunner {
         const batchHandler = this.batchHandlerFactory(config.options.batchMode);
         const runningBatches = new Set<Promise<void>>();
         const errors: unknown[] = [];
-        // After an error no new batch is claimed, but running batches finish: their tests are already off
-        // the queue, so they would be lost unless their results are saved.
         const claimNextBatch = async () => {
             if (this.interruption.signal.aborted || errors.length > 0) return undefined;
             try {
@@ -130,8 +126,7 @@ export class TestRunner {
         let batchNumber = 0;
         let queueEmpty = false;
         while (true) {
-            // A batch is claimed only when a slot is free: a claimed batch waiting for a slot can't be taken by
-            // another shard with an idle slot.
+            // Claim only with a free worker (docs/decisions/0007)
             while (!queueEmpty && runningBatches.size < config.workers) {
                 const batch = await claimNextBatch();
                 if (!batch) {
@@ -158,11 +153,7 @@ export class TestRunner {
         throw errors[0];
     }
 
-    /**
-     * Every heartbeat interval, moves the shard's `aliveUntil` forward, so a repeat run does not take its claimed tests
-     * while it runs them. A failed heartbeat only warns: the next one may succeed, and the shard stays alive until the
-     * heartbeat timeout. Returns a function that stops it and waits for a heartbeat in flight.
-     */
+    /** Returns a function that stops the heartbeat and waits for one in flight */
     private startHeartbeat(): () => Promise<void> {
         let stopped = false;
         let timer: NodeJS.Timeout | undefined;
@@ -171,7 +162,6 @@ export class TestRunner {
             await this.shardHandler.heartbeat().catch((error: unknown) => {
                 this.reporter.warn(`Heartbeat failed: ${error instanceof Error ? error.message : String(error)}`);
             });
-            // Scheduled after the previous heartbeat finishes, so two never overlap
             if (!stopped) schedule();
         };
         const schedule = () => {
@@ -216,7 +206,7 @@ export class TestRunner {
                 },
                 this.interruption.signal,
             ).catch(async (err) => {
-                // Playwright failed to start, so none of the batch's tests reported. Save them as failed first.
+                // Playwright never started: save the batch's tests as failed
                 await onExit(null);
                 throw err;
             });
@@ -267,7 +257,6 @@ export class TestRunner {
 
     private async createTempConfig(file: string | undefined): Promise<string | undefined> {
         if (!file) return;
-        // Browser endpoints are injected via PLAYWRIGHT_ORCHESTRATOR_BROWSERS env var.
         const content = `
 import config from '${path.resolve(file).replace(/\\/g, '/')}';
 

@@ -70,7 +70,6 @@ export class MongoShardHandler implements ShardHandler {
                             else: RunStatus.RepeatRun,
                         },
                     },
-                    // A shard with the same id keeps its record, with a new aliveUntil
                     [`shards.${shardId}`]: {
                         $mergeObjects: [
                             { $ifNull: [`$shards.${shardId}`, { shardId, started: nowMs }] },
@@ -84,7 +83,6 @@ export class MongoShardHandler implements ShardHandler {
         if (!run) throw new Error(`Run ${runId} not found`);
         const { status: statusBefore } = run;
         if (statusBefore === RunStatus.Finished) {
-            // Claimed tests without a result whose shard died
             await this.tests.updateMany(
                 {
                     ...this.generateTestIdQuery(runId, TestStatus.Ongoing),

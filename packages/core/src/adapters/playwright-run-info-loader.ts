@@ -12,9 +12,9 @@ export class PlaywrightRunInfoLoader implements RunInfoLoader {
             [...args, '--list', '--reporter', '@playwright-orchestrator/core/run-info-reporter'],
             (line, isError) => {
                 if (isError) {
-                    console.error(line); // Log Playwright errors to the console
+                    console.error(line);
                 } else {
-                    stdout += `${line}\n`; // Accumulate stdout to parse the final run info
+                    stdout += `${line}\n`;
                     try {
                         const value = JSON.parse(line) as ReporterTestRunInfo;
                         if (value.config && value.testRun) {

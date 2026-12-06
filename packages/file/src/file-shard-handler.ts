@@ -24,8 +24,7 @@ export class FileShardHandler implements ShardHandler {
         const { runId } = this.runContext;
         const file = getRunConfigPath(this.dir, runId);
         const queueFile = getRunIdFilePath(this.dir, runId);
-        // A repeat run rewrites the queue and claimed files, which shards still running the first run change under
-        // the queue lock. Taken before the config lock, in the same order as popNextTest. The results lock comes last.
+        // Lock order: queue → config → results (docs/decisions/0009)
         return withLock(queueFile, () => this.startShardLocked(file, queueFile));
     }
 
@@ -36,7 +35,6 @@ export class FileShardHandler implements ShardHandler {
             // Read before this shard's aliveUntil is refreshed below
             const deadShardIds = getDeadShardIds(testRun.shards, shardId);
             testRun.shards[shardId] ??= { shardId, started: Date.now() };
-            // Also for a shard with the same id, which keeps its record
             testRun.shards[shardId].aliveUntil = getAliveUntil(this.runContext.heartbeatTimeout);
             if (testRun.status === RunStatus.Created || testRun.status === RunStatus.Finished) {
                 testRun.status = testRun.status === RunStatus.Created ? RunStatus.Run : RunStatus.RepeatRun;
@@ -52,11 +50,7 @@ export class FileShardHandler implements ShardHandler {
         });
     }
 
-    /**
-     * Queues the failed tests, the tests never claimed and the abandoned ones, and removes the failed results.
-     * Runs under the results lock: shards still running the first run save results meanwhile, and a save that
-     * landed between reading and writing the results would be lost.
-     */
+    /** Re-queues failed, never-claimed and abandoned tests. Caller holds the results lock. */
     private async buildRepeatQueue(queueFile: string, deadShardIds: string[]): Promise<TestItem[]> {
         const resultsFile = getResultsRunPath(this.dir, this.runContext.runId);
         return withLock(resultsFile, async () => {
@@ -67,8 +61,7 @@ export class FileShardHandler implements ShardHandler {
             const rest = results.filter((r) => r.status !== TestStatus.Failed);
             // Keep tests the previous run never claimed, e.g. after it was interrupted
             const unclaimed = JSON.parse(await readFile(queueFile, 'utf-8')) as TestItem[];
-            // A claim is recorded before the queue is written, and removed after the result is saved, so a crash
-            // in between leaves the test queued or with a result as well. Such a test is already handled.
+            // A crash between claim and queue write can leave a test both claimed and queued/with a result
             const handledIds = new Set([...unclaimed, ...results].map((test) => test.testId));
             const abandoned = (await this.takeAbandonedTests(deadShardIds)).filter(
                 (test) => !handledIds.has(test.testId),

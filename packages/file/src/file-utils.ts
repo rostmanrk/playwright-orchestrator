@@ -4,11 +4,7 @@ import { dirname } from 'node:path';
 import { lock } from 'proper-lockfile';
 import type { ClaimedTests } from './types.js';
 
-/**
- * Locks are held for a few milliseconds, so retry every 50-100ms. The default backoff starts at 1s and doubles,
- * which made shards wait seconds for each other. Retries span at least 20s, longer than the 10s after which
- * a lock left by a crashed process counts as stale.
- */
+/** Fast retries for short-held locks; total retry time outlasts the 10s stale timeout (docs/decisions/0009) */
 const LOCK_RETRIES = { retries: 200, minTimeout: 50, maxTimeout: 100, randomize: true };
 
 /**

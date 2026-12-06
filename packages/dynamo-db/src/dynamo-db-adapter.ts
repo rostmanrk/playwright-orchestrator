@@ -18,11 +18,7 @@ import { DYNAMO_CONFIG, DYNAMO_CONNECTION } from './symbols.js';
 @injectable()
 export class DynamoDbAdapter extends BaseAdapter {
     private readonly testsTableName: string;
-    /**
-     * The time-to-live (TTL) value for the DynamoDB items.
-     * This value determines the expiration time for the items stored in the database.
-     * It is specified in days.
-     */
+    /** Item TTL in days */
     private readonly ttl: number;
     private readonly connection: DynamoDbConnection;
 
@@ -115,7 +111,6 @@ export class DynamoDbAdapter extends BaseAdapter {
                             },
                         },
                         {
-                            // The test has a result, so a repeat run no longer needs to queue it again
                             Delete: {
                                 TableName: this.testsTableName,
                                 Key: {

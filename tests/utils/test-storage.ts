@@ -10,11 +10,9 @@ import { globalSetupMarkerFile, globalTeardownMarkerFile } from '../../e2e/globa
 import { createRun, playwrightCli, runCli } from './cli.js';
 
 export async function testStorage(storageOptions: string[], reportsFolder: string, grouping: Grouping) {
-    // init command
     const init = await runCli(['init', ...storageOptions]);
     expect(init.stdout, `Init command failed. Error: ${init.stderr}`).toBeTruthy();
 
-    // create command
     const runId = await createRun(
         storageOptions,
         '--batch-mode',
@@ -29,7 +27,6 @@ export async function testStorage(storageOptions: string[], reportsFolder: strin
         grouping,
     );
 
-    // run command
     const runArgs = ['run', ...storageOptions, '--run-id', runId, '--output', reportsFolder];
     const shardIds = ['shard1', 'shard2'];
     const globalMarkerFolder = join(tmpdir(), `playwright-orchestrator-test-${runId}`);
