@@ -25,6 +25,17 @@ runs:
       shell: bash
       run: pnpm install --frozen-lockfile
 
+    - name: Use Node compile cache
+      shell: bash
+      run: echo "NODE_COMPILE_CACHE=$GITHUB_WORKSPACE/.cache/node-compile-cache" >> "$GITHUB_ENV"
+
+    - name: Cache Node compile cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ github.workspace }}/.cache/node-compile-cache
+        key: node-compile-cache-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'packages/*/src/**') }}
+        restore-keys: node-compile-cache-${{ runner.os }}-
+
     - name: Build lib
       shell: bash
       run: |
