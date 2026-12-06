@@ -15,6 +15,13 @@ import type { RunInfoLoader } from '../adapters/run-info-loader.js';
 import { cliVersion } from '../commands/version.js';
 import { SYMBOLS } from '../symbols.js';
 
+function median(values: number[]): number | undefined {
+    if (values.length === 0) return undefined;
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
+}
+
 @injectable()
 export abstract class BaseTestRunCreator implements TestRunCreator {
     @inject(SYMBOLS.RunInfoLoader)
@@ -87,19 +94,51 @@ export abstract class BaseTestRunCreator implements TestRunCreator {
         testInfoMap: Map<string, TestSortItem>,
         { historyWindow, reverse }: SortTestsOptions,
     ): TestItem[] {
-        const extractValue = this.extractCompareValue.bind(this, testInfoMap, historyWindow);
+        const estimateNewTest = this.createNewTestEstimator(tests, testInfoMap);
+        const extractValue = (test: TestItem) =>
+            this.extractCompareValue(testInfoMap, historyWindow, estimateNewTest, test);
         return tests
             .map((test) => ({ ...test, ema: extractValue(test) }))
             .sort((a, b) => (b.ema - a.ema) * (reverse ? -1 : 1))
             .map((test, i) => ({ ...test, order: reverse ? tests.length - i : i + 1 }));
     }
 
-    private extractCompareValue(testInfoMap: Map<string, TestSortItem>, historyWindow: number, test: TestItem): number {
-        const testInfo = testInfoMap.get(test.testId);
-        let value = test.timeout;
-        if (testInfo && testInfo.ema) {
-            value = testInfo.ema;
+    /**
+     * Estimates a test with no history from known tests: the median of its file, then of its projects, then its
+     * timeout. Serial groups are left out of the medians, since their EMA covers all of their tests, and a new serial
+     * group is estimated as the median times its number of tests. An estimate never exceeds the timeout.
+     */
+    private createNewTestEstimator(tests: TestItem[], testInfoMap: Map<string, TestSortItem>) {
+        const fileDurations = new Map<string, number[]>();
+        const projectDurations = new Map<string, number[]>();
+        const addDuration = (durations: Map<string, number[]>, key: string, ema: number) => {
+            const values = durations.get(key);
+            if (values) values.push(ema);
+            else durations.set(key, [ema]);
+        };
+        for (const test of tests) {
+            const ema = testInfoMap.get(test.testId)?.ema;
+            if (!ema || test.meta.children) continue;
+            addDuration(fileDurations, test.meta.file, ema);
+            for (const project of test.meta.projects) addDuration(projectDurations, project, ema);
         }
+        return (test: TestItem): number => {
+            const perTest =
+                median(fileDurations.get(test.meta.file) ?? []) ??
+                median(test.meta.projects.flatMap((project) => projectDurations.get(project) ?? []));
+            if (perTest === undefined) return test.timeout;
+            return Math.min(perTest * (test.meta.children?.length ?? 1), test.timeout);
+        };
+    }
+
+    private extractCompareValue(
+        testInfoMap: Map<string, TestSortItem>,
+        historyWindow: number,
+        estimateNewTest: (test: TestItem) => number,
+        test: TestItem,
+    ): number {
+        const testInfo = testInfoMap.get(test.testId);
+        let value = testInfo?.ema || estimateNewTest(test);
         const fails = testInfo?.fails ?? 0;
         if (fails > 0) {
             value *= fails / historyWindow + 1;
