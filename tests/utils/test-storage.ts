@@ -3,7 +3,7 @@ import { spawnAsync } from '../../packages/core/src/helpers/spawn.js';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import type { Grouping } from '../../packages/core/src/types/adapters.js';
-import { TestRunReport } from '../../packages/core/src/types/reporter.js';
+import type { TestRunReport } from '../../packages/core/src/types/reporter.js';
 import { cliVersion } from '../../packages/core/src/commands/version.js';
 import { tmpdir } from 'node:os';
 import { globalSetupMarkerFile, globalTeardownMarkerFile } from '../../e2e/globalHooks/constants.mts';
