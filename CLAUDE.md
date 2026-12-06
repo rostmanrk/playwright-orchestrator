@@ -73,3 +73,17 @@ Design docs live in `docs/` (index: `docs/README.md`). Read the page for the are
 - `docs/architecture/adapters.md`: adapter contract, per-backend storage, adding an adapter
 
 `docs/decisions/` holds ADRs. A change to a documented decision updates or supersedes its ADR in the same PR. Code comments explain only what the code cannot; rationale goes in the ADR.
+
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues on `rostmanrk/playwright-orchestrator`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage roles, with label names unchanged. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one root `GLOSSARY.md`, ADRs in `docs/decisions/`. See `docs/agents/domain.md`.
