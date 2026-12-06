@@ -30,11 +30,11 @@ The orchestrator enables [Node's compile cache](https://nodejs.org/api/module.ht
 - uses: actions/cache@v4
   with:
       path: .cache/node-compile-cache
-      key: node-compile-cache-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+      key: node-compile-cache-${{ runner.os }}-${{ hashFiles('**/package-lock.json', '**/pnpm-lock.yaml', '**/yarn.lock') }}
       restore-keys: node-compile-cache-${{ runner.os }}-
 - run: npx playwright-orchestrator run ...
   env:
       NODE_COMPILE_CACHE: .cache/node-compile-cache
 ```
 
-Node checks each cached entry against its source file, so a stale cache is never used. Set `NODE_DISABLE_COMPILE_CACHE=1` to turn it off.
+The key uses your lockfile, since most of the cached code comes from `node_modules`. Node checks each cached entry against its source file, so a stale cache is never used. Set `NODE_DISABLE_COMPILE_CACHE=1` to turn it off.

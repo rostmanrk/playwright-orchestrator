@@ -19,7 +19,7 @@ Every shard of a run reads and writes the same storage: the queue, the claims, t
 
 Each command (`init`, `create`, `run`, `create-report`) has a subcommand per installed adapter, for example `run pg`. The adapter's options go after the subcommand. See [Commands and options](./cli.md) for the command options.
 
-**Each storage option can be parsed from env variable**. For example, `table-name-prefix` -> TABLE_NAME_PREFIX. The variable for each option is listed on the adapter's page.
+**Most storage options can also be set with an environment variable**, for example `--table-name-prefix` with `TABLE_NAME_PREFIX`. Each adapter page lists the variable for every option. Options without one (such as DynamoDB's `--endpoint-url`) can only be passed on the command line.
 
 ## Adding new adapter
 
