@@ -1,3 +1,7 @@
+---
+description: "The first signal stops gracefully and forwards SIGINT to Playwright; a second signal exits at once."
+---
+
 # 0008. Graceful SIGINT, exit on the second signal
 
 Status: Accepted

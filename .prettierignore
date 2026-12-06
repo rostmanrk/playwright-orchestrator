@@ -6,3 +6,4 @@ test-results/
 playwright-report/
 blob-reports/
 test-runs/
+docs/.vitepress/cache/

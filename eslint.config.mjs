@@ -23,6 +23,7 @@ export default defineConfig(
             'blob-reports/**',
             'test-runs/**',
             '**/*.tmp.ts',
+            'docs/.vitepress/cache/**',
         ],
     },
     eslint.configs.recommended,

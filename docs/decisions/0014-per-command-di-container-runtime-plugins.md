@@ -1,3 +1,7 @@
+---
+description: "Each command builds its own DI container, and storage adapters are loaded as runtime plugins."
+---
+
 # 0014. Per-command DI container and runtime plugins
 
 Status: Accepted
@@ -8,7 +12,7 @@ Date: 2026-03-08
 
 The CLI has the commands `init`, `create`, `run` and `create-report`, and each one works with a storage backend: file, PostgreSQL, MySQL, MongoDB, DynamoDB or Redis. Two requirements shaped how the code is organised.
 
-1. A user needs only one backend. Installing six storage drivers for a CLI that talks to one of them is wasted. The README says: "Each adapter is an optional peer dependency — install only what you need."
+1. A user needs only one backend. Installing six storage drivers for a CLI that talks to one of them is wasted. The [user guide](../guide/adapters.md) says: "Each adapter is an optional peer dependency — install only what you need."
 2. A command opens resources that must be closed before the process ends: database pools and clients, browser servers started for each project, web servers from the Playwright config.
 
 Before commit 5e8a2ff the adapter was one large class that every storage subclassed and the commands constructed it with a factory function. Commit 3eea0f4 had already moved the shared orchestration into base-class methods (a template method pattern) and left a few storage primitives for each adapter to implement. Commit 5e8a2ff then split the adapter into separate parts that are bound in a dependency injection container, created per command and unbound when the command ends. Commit ebe3a1f later moved this into the shared `handle()` wrapper.

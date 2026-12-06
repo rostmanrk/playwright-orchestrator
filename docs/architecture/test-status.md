@@ -1,3 +1,7 @@
+---
+description: "How the pass or fail status and the duration of a test or serial group are decided from Playwright results."
+---
+
 # Test status
 
 Each queue entry ends a run as `Passed` or `Failed` ([TestStatus](../../packages/core/src/types/test-info.ts)). An entry is a test, or a serial group, which Playwright reports as several tests. The decision is made by `PlaywrightTestEventHandler` in [test-event-handler.ts](../../packages/core/src/runner/test-event-handler.ts), fed by [test-result-reporter.ts](../../packages/core/src/playwright-tools/test-result-reporter.ts).

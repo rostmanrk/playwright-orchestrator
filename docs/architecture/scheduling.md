@@ -1,6 +1,10 @@
+---
+description: "How create orders the queue by EMA with failure weighting, how new tests are estimated, and how run claims batches."
+---
+
 # Scheduling
 
-Scheduling happens in two places. `create` sorts the queue ([BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts)). `run` then claims tests from the front of the queue, one at a time or in batches ([batch handlers](../../packages/core/src/batch)). For the user-facing description see the README sections on [EMA scheduling](../../README.md#ema-scheduling) and [batching and grouping](../../README.md#batching-and-grouping).
+Scheduling happens in two places. `create` sorts the queue ([BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts)). `run` then claims tests from the front of the queue, one at a time or in batches ([batch handlers](../../packages/core/src/batch)). For the user-facing description see the guide pages on [EMA scheduling](../guide/how-it-works.md#ema-scheduling) and [batching and grouping](../guide/batching-and-grouping.md).
 
 ## EMA
 
@@ -93,4 +97,4 @@ The counters are stored in the run config (`remainingCount`, `remainingTime`) an
 The grouping affects claiming. `BaseBatchHandler.getNextTest` in [base-batch-handler.ts](../../packages/core/src/batch/base-batch-handler.ts) works like this:
 
 - With `test` grouping, every claim calls `ShardHandler.getNextTest`, the globally next test. The project argument is ignored.
-- With `project` grouping, the first claim of a batch calls `getNextTest`. Every following claim calls `getNextTestByProject` with the project of the batch's first (or previous) test, so one batch contains tests of a single project. The adapter filters its queue by project (`meta.projects`), which is the less optimized query the README mentions.
+- With `project` grouping, the first claim of a batch calls `getNextTest`. Every following claim calls `getNextTestByProject` with the project of the batch's first (or previous) test, so one batch contains tests of a single project. The adapter filters its queue by project (`meta.projects`), which is the less optimized query the [user guide](../guide/batching-and-grouping.md#grouping) mentions.

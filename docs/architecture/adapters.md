@@ -1,6 +1,10 @@
+---
+description: "The adapter interfaces and how each storage backend (file, pg, mysql, mongo, dynamo-db, redis) implements them."
+---
+
 # Adapters
 
-An adapter is a storage backend for the queue, the claims, the results, the shards and the per-test history. The core knows only the interfaces below. Six packages implement them: `file`, `pg`, `mysql`, `mongo`, `dynamo-db` and `redis`. Connection options for each are in the [README](../../README.md) under "Subcommands and Options".
+An adapter is a storage backend for the queue, the claims, the results, the shards and the per-test history. The core knows only the interfaces below. Six packages implement them: `file`, `pg`, `mysql`, `mongo`, `dynamo-db` and `redis`. Connection options for each are in the user guide under [Storage adapters](../guide/adapters.md).
 
 ## Interfaces
 
@@ -83,7 +87,7 @@ Code: [packages/pg/src](../../packages/pg/src) and [packages/mysql/src](../../pa
 - A test's `status` column is `TestStatus`: ready, ongoing, failed or passed. **Claim** selects the lowest `order_num` that is ready, with `FOR UPDATE SKIP LOCKED`, and updates it to ongoing in the same transaction, setting `meta.shardId` and decrementing the counters. The project filter is `meta->'projects' @>` in pg and `JSON_CONTAINS(JSON_EXTRACT(meta, '$.projects'), ...)` in mysql.
 - **`startShard`** locks the run row with `FOR UPDATE`, which makes the repeat transition atomic. For a finished run it sets ongoing tests of dead shards back to ready, sets failed tests to ready, recomputes the counters with `COUNT` and `SUM(ema)`, and updates the run status. It then upserts the shard with a new `aliveUntil`.
 - The heartbeat is a single `jsonb_set` or `JSON_SET` on `shards`.
-- **Migrations live in the initializer** ([pg-initializer.ts](../../packages/pg/src/pg-initializer.ts), [mysql-initializer.ts](../../packages/mysql/src/mysql-initializer.ts)). They add columns and move data when a column is missing, and run each time `init` runs. A schema change needs a migration there and an "Upgrading to vX" entry in the README [Migration Guide](../../README.md#-migration-guide) telling users to re-run `init`.
+- **Migrations live in the initializer** ([pg-initializer.ts](../../packages/pg/src/pg-initializer.ts), [mysql-initializer.ts](../../packages/mysql/src/mysql-initializer.ts)). They add columns and move data when a column is missing, and run each time `init` runs. A schema change needs a migration there and an "Upgrading to vX" entry in the [Migration guide](../guide/migration.md) telling users to re-run `init`.
 - **Error listeners.** [PgPool](../../packages/pg/src/pg-pool.ts) listens for `error` on the pool and on each connected client. Without a listener Node treats a socket error as uncaught and exits. The pool drops the broken connection and opens a new one, so logging is enough. See [ADR 0011](../decisions/0011-error-listeners-on-db-clients.md). The mysql pool has no such listener.
 
 ## mongo

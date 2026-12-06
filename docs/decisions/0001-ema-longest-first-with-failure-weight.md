@@ -1,3 +1,7 @@
+---
+description: "The queue is sorted longest first by an EMA of past durations, weighted up for tests that failed recently."
+---
+
 # 0001. EMA, longest first, with failure weight
 
 Status: Accepted
@@ -10,7 +14,7 @@ The orchestrator starts shards that pull tests from a shared queue. The order of
 
 The first version ordered tests by their configured timeout. A timeout is a ceiling set by the author, not a measure of how long the test takes, so tests with the default timeout were all ordered as equals. The README at that point listed "Smarter test ordering based on previous execution duration" as planned work.
 
-Playwright's own `--shard` option is not an option for this goal. It assigns tests to shards before the run starts, splits them by test count, and cannot rebalance while the run is going. The README compares the two in "Why Not Native Sharding?".
+Playwright's own `--shard` option is not an option for this goal. It assigns tests to shards before the run starts, splits them by test count, and cannot rebalance while the run is going. The user guide compares the two in [Why not native sharding?](../guide/why-not-native-sharding.md).
 
 ## Decision
 

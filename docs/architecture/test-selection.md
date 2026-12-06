@@ -1,6 +1,10 @@
+---
+description: "How tests are identified in storage and how a batch becomes Playwright arguments with --test-list or --grep."
+---
+
 # Test selection
 
-A batch is a list of `TestItem`s. The runner has to make Playwright run exactly those tests and nothing else. This page covers how a test is identified in storage and how the batch is turned into Playwright arguments. For the user-facing description of IDs see the README section on [test identifiers](../../README.md#test-identifiers).
+A batch is a list of `TestItem`s. The runner has to make Playwright run exactly those tests and nothing else. This page covers how a test is identified in storage and how the batch is turned into Playwright arguments. For the user-facing description of IDs see the user guide section on [test identifiers](../guide/how-it-works.md#test-identifiers).
 
 ## Test IDs
 

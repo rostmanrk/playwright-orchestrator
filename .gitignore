@@ -13,3 +13,4 @@ node_modules/
 /test-runs/
 **.tsbuildinfo
 .worktrees/
+docs/.vitepress/cache/

@@ -1,6 +1,10 @@
+---
+description: "Packages, the create and run flows, dependency injection, runtime plugins and the source tree."
+---
+
 # Overview
 
-Playwright Orchestrator splits Playwright tests across shards and workers. Every shard runs the same `run` command and pulls work from a shared queue in a storage backend. Tests are ordered by an exponential moving average (EMA) of their past durations and failures. For user-facing behavior see the [README](../../README.md#how-it-works).
+Playwright Orchestrator splits Playwright tests across shards and workers. Every shard runs the same `run` command and pulls work from a shared queue in a storage backend. Tests are ordered by an exponential moving average (EMA) of their past durations and failures. For user-facing behavior see [How it works](../guide/how-it-works.md).
 
 ## Packages
 

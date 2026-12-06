@@ -1,3 +1,7 @@
+---
+description: "Test status is decided once, when Playwright exits, from the last result of every child test."
+---
+
 # 0003. Status from every child's last result
 
 Status: Accepted
