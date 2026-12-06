@@ -135,7 +135,7 @@ Each adapter is an optional peer dependency — install only what you need.
 
 ## 📦 Installation
 
-Requires Node.js 22.1 or newer. Make sure Playwright is installed by following [Playwright's installation guide](https://playwright.dev/docs/intro#installation).
+Requires Node.js 22.8 or newer. Make sure Playwright is installed by following [Playwright's installation guide](https://playwright.dev/docs/intro#installation).
 
 ```bash
 npm install @playwright-orchestrator/core --save-dev
