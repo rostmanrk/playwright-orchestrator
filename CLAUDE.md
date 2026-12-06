@@ -12,12 +12,13 @@ pnpm typecheck        # tsc -b over packages/* (also emits dist)
 pnpm lint             # ESLint with type-aware rules
 pnpm format:check     # Prettier check (pnpm format to fix)
 
-pnpm test:unit        # Unit tests only (excludes e2e/)
-pnpm test:e2e         # E2E tests only (max 2 threads)
+pnpm test:unit        # tests/unit: no processes spawned
+pnpm test:integration # tests/integration: spawn the built CLI and Playwright
+pnpm test:e2e         # tests/e2e: every storage adapter (max 2 threads)
 pnpm test-update      # Update vitest snapshots in tests/__snapshots__
 
 # Run a single test file (prefer this over running the full suite)
-npx vitest run tests/test-ema.test.ts
+npx vitest run tests/unit/base-adapter.test.ts
 
 # E2E tests auto-setup their own database — no manual DB startup needed
 # For core changes, running one storage adapter's e2e test is sufficient.
@@ -31,7 +32,7 @@ npx vitest run tests/e2e/pg.test.ts --maxWorkers=1; kill $SERVER_PID
 
 1. `pnpm typecheck`, which also rebuilds `packages/core/dist`. Integration and e2e tests spawn the built CLI, so a stale `dist` gives misleading results.
 2. `pnpm lint` and `pnpm format:check`
-3. The unit tests that cover the change, or `pnpm test:unit`
+3. The unit and integration tests that cover the change, or `pnpm test:unit` and `pnpm test:integration`
 4. One adapter's e2e test for changes to core or adapter behavior. CI runs each adapter separately with `--maxWorkers=1`.
 
 ### E2E environment

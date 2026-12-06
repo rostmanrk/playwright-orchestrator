@@ -1,52 +1,48 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { PlaywrightTestEventHandler } from '../packages/core/src/runner/test-event-handler.js';
-import type { TestItem, TestRunConfig } from '../packages/core/src/types/adapters.js';
-import { Grouping, BatchMode } from '../packages/core/src/types/adapters.js';
-import type { Adapter } from '../packages/core/src/adapters/adapter.js';
-import { TestExecutionReporter } from '../packages/core/src/runner/test-execution-reporter.js';
-import { TestStatus } from '../packages/core/src/types/test-info.js';
+import { describe, it, expect, vi } from 'vitest';
+import { PlaywrightTestEventHandler } from '../../packages/core/src/runner/test-event-handler.js';
+import { Grouping } from '../../packages/core/src/types/adapters.js';
+import type { Adapter } from '../../packages/core/src/adapters/adapter.js';
+import { TestExecutionReporter } from '../../packages/core/src/runner/test-execution-reporter.js';
+import { TestStatus } from '../../packages/core/src/types/test-info.js';
+import { makeConfig, makeProject, makeTestItem } from '../utils/factories.js';
 
-function makeConfig(repeatEach = 1, projects = ['chrome'], grouping: Grouping = Grouping.Project): TestRunConfig {
-    return {
-        workers: 1,
-        projects: projects.map((name) => ({ name, use: {}, repeatEach, dependencies: [] })),
-        args: [],
-        options: {
-            batchMode: BatchMode.Off,
-            grouping,
-            historyWindow: 10,
-            batchTarget: 3,
-        },
-    };
+/** A config with the given projects, each repeated `repeatEach` times */
+function makeHandlerConfig({
+    repeatEach = 1,
+    projects = ['chrome'],
+    grouping = Grouping.Project,
+}: { repeatEach?: number; projects?: string[]; grouping?: Grouping } = {}) {
+    return makeConfig({
+        projects: projects.map((name) => makeProject(name, { repeatEach })),
+        options: { grouping },
+    });
 }
 
-function makeTestItem(id: string): TestItem {
-    return {
-        testId: id,
-        order: 0,
-        timeout: 5000,
-        ema: 0,
-        meta: {
-            file: 'tests/foo.spec.ts',
-            position: '5:1',
-            projects: ['chrome'],
-            annotations: [],
-            titlePath: [id],
-        },
-    };
+interface EventOptions {
+    testId: string;
+    /** Defaults to `testId` */
+    title?: string;
+    repeatEachIndex?: number;
+    retry?: number;
+    retries?: number;
+    ok?: boolean;
+    type?: 'begin' | 'end';
+    project?: string;
+    /** Defaults to `passed` when ok, `failed` otherwise */
+    status?: string;
 }
 
-function makeEvent(
-    testId: string,
-    title: string,
-    repeatEachIndex: number,
-    retry: number,
-    retries: number,
-    ok: boolean,
-    type: 'begin' | 'end' = 'end',
+function makeEvent({
+    testId,
+    title = testId,
+    repeatEachIndex = 0,
+    retry = 0,
+    retries = 0,
+    ok = true,
+    type = 'end',
     project = 'chrome',
-    status: string = ok ? 'passed' : 'failed',
-) {
+    status = ok ? 'passed' : 'failed',
+}: EventOptions) {
     return {
         type,
         project,
@@ -67,7 +63,7 @@ function makeEvent(
             retry,
             error: undefined,
         },
-    } as any;
+    };
 }
 
 function makeHandler() {
@@ -94,36 +90,19 @@ function groupOutcome(reporter: TestExecutionReporter, testId: string): Promise<
 }
 
 /** Sends a begin + end pair for one Playwright test result. */
-function report(onData: (data: any, isError: boolean) => void, ...args: Parameters<typeof makeEvent>) {
-    const [testId, title, repeatEachIndex, retry, retries, ok, , project, status] = args;
-    onData(JSON.stringify(makeEvent(testId, title, repeatEachIndex, retry, retries, ok, 'begin', project)), false);
-    onData(
-        JSON.stringify(makeEvent(testId, title, repeatEachIndex, retry, retries, ok, 'end', project, status)),
-        false,
-    );
+function report(onData: (data: string, isError: boolean) => void, options: Omit<EventOptions, 'type'>) {
+    onData(JSON.stringify(makeEvent({ ...options, type: 'begin' })), false);
+    onData(JSON.stringify(makeEvent({ ...options, type: 'end' })), false);
 }
 
 describe('PlaywrightTestEventHandler — repeatEach', () => {
-    beforeEach(() => {
-        vi.useFakeTimers();
-    });
-
-    afterEach(() => {
-        vi.restoreAllMocks();
-        vi.useRealTimers();
-    });
-
     it('creates a separate subTest entry for each repeat run', () => {
         const { handler, addTestSpy } = makeHandler();
         const test = makeTestItem('foo');
-        const { onData } = handler.init([test], makeConfig(2), 'Batch 1');
+        const { onData } = handler.init([test], makeHandlerConfig({ repeatEach: 2 }), 'Batch 1');
 
-        // repeat 0
-        onData(JSON.stringify(makeEvent('foo', 'foo', 0, 0, 0, true, 'begin')), false);
-        onData(JSON.stringify(makeEvent('foo', 'foo', 0, 0, 0, true)), false);
-        // repeat 1
-        onData(JSON.stringify(makeEvent('foo', 'foo', 1, 0, 0, true, 'begin')), false);
-        onData(JSON.stringify(makeEvent('foo', 'foo', 1, 0, 0, true)), false);
+        report(onData, { testId: 'foo', repeatEachIndex: 0 });
+        report(onData, { testId: 'foo', repeatEachIndex: 1 });
 
         expect(addTestSpy).toHaveBeenCalledTimes(2);
         const displayNames = addTestSpy.mock.calls.map(([_test, _subId, displayName]) => displayName);
@@ -134,12 +113,10 @@ describe('PlaywrightTestEventHandler — repeatEach', () => {
     it('calls updateTestWithResults once after all repeat runs finish', async () => {
         const { handler, adapter } = makeHandler();
         const test = makeTestItem('bar');
-        const { onData, onExit } = handler.init([test], makeConfig(2), 'Batch 1');
+        const { onData, onExit } = handler.init([test], makeHandlerConfig({ repeatEach: 2 }), 'Batch 1');
 
-        onData(JSON.stringify(makeEvent('bar', 'bar', 0, 0, 0, true, 'begin')), false);
-        onData(JSON.stringify(makeEvent('bar', 'bar', 0, 0, 0, true)), false);
-        onData(JSON.stringify(makeEvent('bar', 'bar', 1, 0, 0, true, 'begin')), false);
-        onData(JSON.stringify(makeEvent('bar', 'bar', 1, 0, 0, true)), false);
+        report(onData, { testId: 'bar', repeatEachIndex: 0 });
+        report(onData, { testId: 'bar', repeatEachIndex: 1 });
 
         await onExit(0);
         expect(adapter.updateTestWithResults).toHaveBeenCalledTimes(1);
@@ -147,15 +124,11 @@ describe('PlaywrightTestEventHandler — repeatEach', () => {
 });
 
 describe('PlaywrightTestEventHandler — unreported tests', () => {
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
     it('saves a test that never reported as failed, using its scheduled ema as duration', async () => {
         const { handler, adapter, reporter } = makeHandler();
         vi.spyOn(reporter, 'error').mockImplementation(() => {});
-        const test = { ...makeTestItem('crashed'), ema: 1234 };
-        const { onExit } = handler.init([test], makeConfig(), 'Batch 1');
+        const test = makeTestItem('crashed', { ema: 1234 });
+        const { onExit } = handler.init([test], makeHandlerConfig(), 'Batch 1');
 
         const allReported = await onExit(1);
 
@@ -172,11 +145,10 @@ describe('PlaywrightTestEventHandler — unreported tests', () => {
         const { handler, adapter, reporter } = makeHandler();
         vi.spyOn(reporter, 'error').mockImplementation(() => {});
         const test = makeTestItem('partial');
-        const { onData, onExit } = handler.init([test], makeConfig(2), 'Batch 1');
+        const { onData, onExit } = handler.init([test], makeHandlerConfig({ repeatEach: 2 }), 'Batch 1');
 
         // Only repeat 0 of 2 reports before Playwright exits
-        onData(JSON.stringify(makeEvent('partial', 'partial', 0, 0, 0, true, 'begin')), false);
-        onData(JSON.stringify(makeEvent('partial', 'partial', 0, 0, 0, true)), false);
+        report(onData, { testId: 'partial', repeatEachIndex: 0 });
 
         const allReported = await onExit(1);
 
@@ -192,10 +164,9 @@ describe('PlaywrightTestEventHandler — unreported tests', () => {
         const { handler, adapter, reporter } = makeHandler();
         const errorSpy = vi.spyOn(reporter, 'error').mockImplementation(() => {});
         const test = makeTestItem('done');
-        const { onData, onExit } = handler.init([test], makeConfig(), 'Batch 1');
+        const { onData, onExit } = handler.init([test], makeHandlerConfig(), 'Batch 1');
 
-        onData(JSON.stringify(makeEvent('done', 'done', 0, 0, 0, true, 'begin')), false);
-        onData(JSON.stringify(makeEvent('done', 'done', 0, 0, 0, true)), false);
+        report(onData, { testId: 'done' });
 
         const allReported = await onExit(0);
 
@@ -207,26 +178,20 @@ describe('PlaywrightTestEventHandler — unreported tests', () => {
 });
 
 describe('PlaywrightTestEventHandler — status', () => {
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
-    function makeSerialGroup(): TestItem {
-        return { ...makeTestItem('#serial'), meta: { ...makeTestItem('#serial').meta, children: ['first', 'second'] } };
+    function makeSerialGroup() {
+        return makeTestItem('#serial', { meta: { children: ['first', 'second'] } });
     }
     const firstId = '[chrome] tests/foo.spec.ts > first';
     const secondId = '[chrome] tests/foo.spec.ts > second';
 
     it('fails a test that failed in one project even if another project reported last and passed', async () => {
         const { handler, adapter, reporter } = makeHandler();
-        const test = {
-            ...makeTestItem('multi'),
-            meta: { ...makeTestItem('multi').meta, projects: ['chrome', 'firefox'] },
-        };
-        const { onData, onExit } = handler.init([test], makeConfig(1, ['chrome', 'firefox'], Grouping.Test), 'Batch 1');
+        const test = makeTestItem('multi', { meta: { projects: ['chrome', 'firefox'] } });
+        const config = makeHandlerConfig({ projects: ['chrome', 'firefox'], grouping: Grouping.Test });
+        const { onData, onExit } = handler.init([test], config, 'Batch 1');
 
-        report(onData, 'multi', 'multi', 0, 0, 0, false, 'end', 'firefox');
-        report(onData, 'multi', 'multi', 0, 0, 0, true, 'end', 'chrome');
+        report(onData, { testId: 'multi', ok: false, project: 'firefox' });
+        report(onData, { testId: 'multi', ok: true, project: 'chrome' });
         await onExit(1);
 
         expect(adapter.updateTestWithResults).toHaveBeenCalledWith(TestStatus.Failed, expect.anything());
@@ -236,11 +201,11 @@ describe('PlaywrightTestEventHandler — status', () => {
     it('fails a serial group whose remaining tests were skipped after a failure', async () => {
         const { handler, adapter, reporter } = makeHandler();
         const test = makeSerialGroup();
-        const { onData, onExit } = handler.init([test], makeConfig(), 'Batch 1');
+        const { onData, onExit } = handler.init([test], makeHandlerConfig(), 'Batch 1');
 
         // Playwright reports the tests skipped after a serial failure with ok() === true
-        report(onData, firstId, 'first', 0, 0, 0, false);
-        report(onData, secondId, 'second', 0, 0, 0, true, 'end', 'chrome', 'skipped');
+        report(onData, { testId: firstId, title: 'first', ok: false });
+        report(onData, { testId: secondId, title: 'second', ok: true, status: 'skipped' });
         await onExit(1);
 
         expect(adapter.updateTestWithResults).toHaveBeenCalledWith(TestStatus.Failed, expect.anything());
@@ -250,13 +215,13 @@ describe('PlaywrightTestEventHandler — status', () => {
     it('passes a serial group whose retry passed, waiting for the retry before saving', async () => {
         const { handler, adapter, reporter } = makeHandler();
         const test = makeSerialGroup();
-        const { onData, onExit } = handler.init([test], makeConfig(), 'Batch 1');
+        const { onData, onExit } = handler.init([test], makeHandlerConfig(), 'Batch 1');
 
-        report(onData, firstId, 'first', 0, 0, 1, false);
-        report(onData, secondId, 'second', 0, 0, 1, true, 'end', 'chrome', 'skipped');
+        report(onData, { testId: firstId, title: 'first', retries: 1, ok: false });
+        report(onData, { testId: secondId, title: 'second', retries: 1, ok: true, status: 'skipped' });
         expect(adapter.updateTestWithResults).not.toHaveBeenCalled();
-        report(onData, firstId, 'first', 0, 1, 1, true);
-        report(onData, secondId, 'second', 0, 1, 1, true);
+        report(onData, { testId: firstId, title: 'first', retry: 1, retries: 1, ok: true });
+        report(onData, { testId: secondId, title: 'second', retry: 1, retries: 1, ok: true });
         await onExit(0);
 
         expect(adapter.updateTestWithResults).toHaveBeenCalledTimes(1);
@@ -270,10 +235,10 @@ describe('PlaywrightTestEventHandler — status', () => {
     it('passes a test when at least one repeat passed', async () => {
         const { handler, adapter } = makeHandler();
         const test = makeTestItem('flaky');
-        const { onData, onExit } = handler.init([test], makeConfig(2), 'Batch 1');
+        const { onData, onExit } = handler.init([test], makeHandlerConfig({ repeatEach: 2 }), 'Batch 1');
 
-        report(onData, 'flaky', 'flaky', 0, 0, 0, false);
-        report(onData, 'flaky', 'flaky', 1, 0, 0, true);
+        report(onData, { testId: 'flaky', repeatEachIndex: 0, ok: false });
+        report(onData, { testId: 'flaky', repeatEachIndex: 1, ok: true });
         await onExit(0);
 
         expect(adapter.updateTestWithResults).toHaveBeenCalledWith(TestStatus.Passed, expect.anything());

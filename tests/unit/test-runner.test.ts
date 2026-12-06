@@ -1,46 +1,13 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { TestRunner } from '../packages/core/src/runner/test-runner.js';
-import type { TestItem, TestRunConfig, TestRunContext } from '../packages/core/src/types/adapters.js';
-import { BatchMode, Grouping } from '../packages/core/src/types/adapters.js';
-import type { TestExecutionReporter } from '../packages/core/src/runner/test-execution-reporter.js';
+import { TestRunner } from '../../packages/core/src/runner/test-runner.js';
+import type { TestItem, TestRunContext } from '../../packages/core/src/types/adapters.js';
+import type { TestExecutionReporter } from '../../packages/core/src/runner/test-execution-reporter.js';
+import { deferred, type Deferred } from '../utils/deferred.js';
+import { makeConfig, makeTestItem } from '../utils/factories.js';
 
-type Deferred = { promise: Promise<void>; resolve: () => void; reject: (reason: unknown) => void };
-
-function defer(): Deferred {
-    let resolve!: () => void;
-    let reject!: (reason: unknown) => void;
-    const promise = new Promise<void>((res, rej) => {
-        resolve = res;
-        reject = rej;
-    });
-    return { promise, resolve, reject };
-}
-
-function makeConfig(workers: number): TestRunConfig {
-    return {
-        workers,
-        projects: [],
-        args: [],
-        options: { batchMode: BatchMode.Off, grouping: Grouping.Project, historyWindow: 10, batchTarget: 1 },
-    };
-}
-
-function makeBatch(id: string): TestItem[] {
-    return [
-        {
-            testId: id,
-            order: 0,
-            timeout: 5000,
-            ema: 0,
-            meta: {
-                file: 'tests/foo.spec.ts',
-                position: '1:1',
-                projects: ['chrome'],
-                annotations: [],
-                titlePath: [id],
-            },
-        },
-    ];
+/** A batch of one test */
+function makeBatch(testId: string): TestItem[] {
+    return [makeTestItem(testId)];
 }
 
 const HEARTBEAT_INTERVAL = 1000;
@@ -76,13 +43,13 @@ function makeRunner(batches: (TestItem[] | Error)[], workers: number) {
     const runs: Deferred[] = [];
     // Each batch finishes when the test resolves or rejects its deferred
     (runner as unknown as { runTestBatch: () => Promise<void> }).runTestBatch = () => {
-        const run = defer();
+        const run = deferred();
         runs.push(run);
         return run.promise;
     };
     let settled = false;
     const run = () => {
-        const result = ((runner as any).runBatches(makeConfig(workers), {}) as Promise<void>).finally(() => {
+        const result = ((runner as any).runBatches(makeConfig({ workers }), {}) as Promise<void>).finally(() => {
             settled = true;
         });
         // Observed here so a rejection is not reported as unhandled before the test awaits it
@@ -195,7 +162,7 @@ describe('TestRunner heartbeat', () => {
         await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL);
         expect(heartbeat).toHaveBeenCalledTimes(2);
 
-        const beat = defer();
+        const beat = deferred();
         heartbeat.mockReturnValueOnce(beat.promise);
         await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL);
         let stopped = false;

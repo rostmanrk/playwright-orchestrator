@@ -1,11 +1,7 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { EventEmitter } from 'node:events';
-import { RedisConnection } from '../packages/redis/src/redis-connection.js';
-import type { CreateArgs } from '../packages/redis/src/create-args.js';
-
-afterEach(() => {
-    vi.restoreAllMocks();
-});
+import { RedisConnection } from '../../packages/redis/src/redis-connection.js';
+import type { CreateArgs } from '../../packages/redis/src/create-args.js';
 
 describe('RedisConnection', () => {
     it('logs client errors instead of crashing the process', () => {

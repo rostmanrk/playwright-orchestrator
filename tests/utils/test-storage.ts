@@ -1,28 +1,22 @@
 import { expect, assert } from 'vitest';
 import { spawnAsync } from '../../packages/core/src/helpers/spawn.js';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import type { Grouping } from '../../packages/core/src/types/adapters.js';
 import { TestRunReport } from '../../packages/core/src/types/reporter.js';
 import { cliVersion } from '../../packages/core/src/commands/version.js';
 import { tmpdir } from 'node:os';
 import { globalSetupMarkerFile, globalTeardownMarkerFile } from '../../e2e/globalHooks/constants.mts';
-
-const req = createRequire(join(process.cwd(), 'package.json'));
-const orchestratorCli = req.resolve('@playwright-orchestrator/core/cli');
-const playwrightCli = join(dirname(req.resolve('@playwright/test/package.json')), 'cli.js');
+import { createRun, playwrightCli, runCli } from './cli.js';
 
 export async function testStorage(storageOptions: string[], reportsFolder: string, grouping: Grouping) {
     // init command
-    const init = await spawnAsync(process.execPath, [orchestratorCli, 'init', ...storageOptions]);
+    const init = await runCli(['init', ...storageOptions]);
     expect(init.stdout, `Init command failed. Error: ${init.stderr}`).toBeTruthy();
 
     // create command
-    const create = await spawnAsync(process.execPath, [
-        orchestratorCli,
-        'create',
-        ...storageOptions,
+    const runId = await createRun(
+        storageOptions,
         '--batch-mode',
         'count',
         '--batch-target',
@@ -33,18 +27,16 @@ export async function testStorage(storageOptions: string[], reportsFolder: strin
         'tests-playwright.config.ts',
         '--grouping',
         grouping,
-    ]);
-    const runId = create.stdout.trim();
-    expect(runId, `Run ID should be truthy. Error: ${create.stderr}`).toBeTruthy();
+    );
 
     // run command
-    const command = [orchestratorCli, 'run', ...storageOptions, '--run-id', runId, '--output', reportsFolder];
+    const runArgs = ['run', ...storageOptions, '--run-id', runId, '--output', reportsFolder];
     const shardIds = ['shard1', 'shard2'];
     const globalMarkerFolder = join(tmpdir(), `playwright-orchestrator-test-${runId}`);
     const beforeRun = Date.now();
     const shardResults = await Promise.all(
         shardIds.map((shardId) =>
-            spawnAsync(process.execPath, [...command, '--shard-id', shardId], {
+            runCli([...runArgs, '--shard-id', shardId], {
                 env: { ...process.env, MARKER_FOLDER: globalMarkerFolder },
             }),
         ),
@@ -73,16 +65,19 @@ export async function testStorage(storageOptions: string[], reportsFolder: strin
         '../__snapshots__/test-run.output.snap',
     );
 
-    const { stdout: reportStdout, stderr: reportStderr } = await spawnAsync(process.execPath, [
-        orchestratorCli,
-        'create-report',
-        ...storageOptions,
-        '--reporter',
-        'json',
-        '--run-id',
-        runId,
-    ]);
-    const report: TestRunReport = JSON.parse(reportStdout);
+    const createJsonReport = async () => {
+        const { stdout, stderr } = await runCli([
+            'create-report',
+            ...storageOptions,
+            '--reporter',
+            'json',
+            '--run-id',
+            runId,
+        ]);
+        return { report: JSON.parse(stdout) as TestRunReport, stderr };
+    };
+
+    const { report, stderr: reportStderr } = await createJsonReport();
     expect(report.config.version).toBe(cliVersion);
     for (const shardId of shardIds) {
         expect(report.shards).toHaveProperty(shardId);
@@ -97,23 +92,14 @@ export async function testStorage(storageOptions: string[], reportsFolder: strin
     ).toMatchFileSnapshot(`../__snapshots__/test-report-${grouping}.report.snap`);
 
     // restart command to check if it reruns only failed tests
-    await spawnAsync(process.execPath, command);
+    await runCli(runArgs);
     const { stdout: mergeStdOut2, stderr: mergeStderr2 } = await spawnAsync(process.execPath, reporterArgs);
     await expect(mergeStdOut2, `Merge reports command failed. Error: ${mergeStderr2}`).toMatchFileSnapshot(
         `../__snapshots__/test-run-repeat-${grouping}.output.snap`,
     );
 
     // a repeat run must replace the earlier results of re-run tests, not add to them
-    const { stdout: repeatReportStdout, stderr: repeatReportStderr } = await spawnAsync(process.execPath, [
-        orchestratorCli,
-        'create-report',
-        ...storageOptions,
-        '--reporter',
-        'json',
-        '--run-id',
-        runId,
-    ]);
-    const repeatReport: TestRunReport = JSON.parse(repeatReportStdout);
+    const { report: repeatReport, stderr: repeatReportStderr } = await createJsonReport();
     expect(
         repeatReport.tests.map((test) => test.title).sort(),
         `Create report command failed. Error: ${repeatReportStderr}`,

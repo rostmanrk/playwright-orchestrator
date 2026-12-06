@@ -32,10 +32,29 @@ const dockerHost = getDockerHost();
 export default defineConfig({
     plugins: [ctsPlugin],
     test: {
-        include: ['tests/**/*.test.ts'],
+        // Restores every vi.spyOn after each test, so test files need no afterEach for it
+        restoreMocks: true,
         env: {
             ...(dockerHost ? { DOCKER_HOST: dockerHost } : {}),
             TESTCONTAINERS_RYUK_DISABLED: 'true',
         },
+        projects: [
+            { extends: true, test: { name: 'unit', include: ['tests/unit/**/*.test.ts'] } },
+            {
+                extends: true,
+                // These spawn the built CLI and Playwright
+                test: {
+                    name: 'integration',
+                    include: ['tests/integration/**/*.test.ts'],
+                    testTimeout: 60_000,
+                    hookTimeout: 60_000,
+                },
+            },
+            {
+                extends: true,
+                // These start a database container and run whole test runs across shards
+                test: { name: 'e2e', include: ['tests/e2e/**/*.test.ts'], testTimeout: 120_000, hookTimeout: 60_000 },
+            },
+        ],
     },
 });
