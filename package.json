@@ -56,7 +56,11 @@
             "@playwright-orchestrator/redis": "workspace:*",
             "@playwright/test": "^1.64.1",
             "playwright": "^1.64.1",
-            "@actions/http-client>undici": "^6.29.1"
+            "@actions/http-client>undici": "^6.29.1",
+            "archiver-utils>glob": "^14.0.6",
+            "cross-spawn": "^7.1.2",
+            "minimatch@11": "^11.0.10",
+            "vitepress>vite": "^6.4.4"
         }
     },
     "devDependencies": {
