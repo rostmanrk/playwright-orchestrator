@@ -16,9 +16,7 @@ export class PgPool {
             config.ssl!.key = sslKey;
         }
         this.pool = new pg.Pool(config);
-        // Without listeners Node treats connection errors as uncaught and exits. The pool drops a broken
-        // connection and opens a new one, so errors only need logging.
-        // Errors from idle connections are re-emitted on the pool.
+        // Unhandled 'error' exits Node; the pool replaces broken connections (docs/decisions/0011)
         this.pool.on('error', (error) => {
             console.error(`Postgres connection error: ${error.message}`);
         });

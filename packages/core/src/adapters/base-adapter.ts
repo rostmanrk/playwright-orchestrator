@@ -47,7 +47,6 @@ export abstract class BaseAdapter implements Adapter {
         };
     }
 
-    // Exponential Moving Average
     protected calculateEMA(current: number, ema: number, window: number): number {
         if (ema === 0) return current;
         const k = 2 / (window + 1);

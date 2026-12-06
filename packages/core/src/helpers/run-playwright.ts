@@ -30,7 +30,7 @@ export function runPlaywright(
             createInterface({ input: proc.stdout!, crlfDelay: Infinity }).on('line', (line) => onLine(line, false));
             createInterface({ input: proc.stderr!, crlfDelay: Infinity }).on('line', (line) => onLine(line, true));
         }
-        // SIGINT makes Playwright stop gracefully: it reports running tests as interrupted and writes its reports
+        // Playwright stops gracefully on SIGINT only (docs/decisions/0008)
         const interrupt = () => proc.kill('SIGINT');
         signal?.addEventListener('abort', interrupt, { once: true });
         proc.on('close', (code) => {

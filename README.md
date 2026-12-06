@@ -69,7 +69,7 @@ Workers don't coordinate directly. Fast workers naturally pick up more tests. Sl
 
 **Tests are ordered as follows:**
 
-1. If there are no previous test runs, use the default timeout (runtime timeouts are ignored, see [this PR](https://github.com/rostmanrk/playwright-orchestrator/pull/34)).
+1. A test with no previous runs gets an estimate from known tests: the median duration of tests in its file, then of tests in its projects, and otherwise its default timeout (runtime timeouts are ignored, see [this PR](https://github.com/rostmanrk/playwright-orchestrator/pull/34)). A new serial group is estimated as that median times its number of tests. An estimate never exceeds the timeout.
 2. Take the [EMA (Exponential Moving Average)](https://en.wikipedia.org/wiki/Moving_average#Exponential_moving_average) of the test duration. The window size can be changed in [`create`](#create) command, default value is 10. **Smaller value strips previous history.**
 3. If there was a failed test in the chosen window, it is more likely to fail again. Therefore, the formula is adjusted as follows:
 

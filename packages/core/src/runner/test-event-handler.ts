@@ -63,8 +63,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
             }
         };
 
-        // Results are only final once Playwright exits: a serial group reports its skipped tests as ok
-        // and can still be retried, so status is decided and saved here rather than per event.
+        // Status is final only at exit (docs/decisions/0003)
         const onExit = async (exitCode: number | null) => {
             let allReported = true;
             await Promise.all(
@@ -159,10 +158,6 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
             .push({ duration, status, retry, error, ok, repeatEachIndex, project, childId });
     }
 
-    /**
-     * Playwright exited before reporting every result for the test (crash, killed worker, config error).
-     * Failing it keeps it visible in reports and lets a repeat run pick it up again.
-     */
     private failUnreportedTest(test: TestItem, exitCode: number | null) {
         this.reporter.error(
             `Test ${test.testId} did not report a result before Playwright exited with code ${exitCode}. Marking it as failed.`,
@@ -172,11 +167,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
         }
     }
 
-    /**
-     * A test passes when, in every project, at least one repeat passed, and a repeat passes when the last
-     * result of each of its child tests is ok. Looking at every child matters for serial groups: after a
-     * failure Playwright reports the remaining children as skipped with ok() === true.
-     */
+    /** Serial groups report children skipped after a failure as ok, so every child's last result counts */
     private computeStatus(results: TestInfoResult[]): TestStatus {
         const lastByRun = new Map<string, Map<number, Map<string, TestInfoResult>>>();
         for (const result of results) {
@@ -253,8 +244,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
             runId: this.runContext.runId,
             test,
             testResult: {
-                // Summing durations of all retries and tests for the test to get total duration.
-                // A test with no reported results falls back to its scheduled estimate so EMA isn't dragged to 0.
+                // No results: keep the estimate so EMA isn't dragged to 0
                 duration: results.length > 0 ? results.reduce((acc, r) => acc + r.duration, 0) : test.ema,
                 tests: results,
             },
