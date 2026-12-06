@@ -128,11 +128,18 @@ export class TestRunner {
             }
         };
         let batchNumber = 0;
-        let nextBatch = await claimNextBatch();
-        while (nextBatch || runningBatches.size > 0) {
-            if (nextBatch && runningBatches.size < config.workers) {
+        let queueEmpty = false;
+        while (true) {
+            // A batch is claimed only when a slot is free: a claimed batch waiting for a slot can't be taken by
+            // another shard with an idle slot.
+            while (!queueEmpty && runningBatches.size < config.workers) {
+                const batch = await claimNextBatch();
+                if (!batch) {
+                    queueEmpty = true;
+                    break;
+                }
                 batchNumber++;
-                const batchPromise = this.runTestBatch(nextBatch, config, browsers, batchNumber)
+                const batchPromise = this.runTestBatch(batch, config, browsers, batchNumber)
                     .catch((error: unknown) => {
                         errors.push(error);
                     })
@@ -140,10 +147,9 @@ export class TestRunner {
                         runningBatches.delete(batchPromise);
                     });
                 runningBatches.add(batchPromise);
-                nextBatch = await claimNextBatch();
-            } else {
-                await Promise.race(runningBatches);
             }
+            if (runningBatches.size === 0) break;
+            await Promise.race(runningBatches);
         }
         if (errors.length === 0) return;
         for (const error of errors.slice(1)) {

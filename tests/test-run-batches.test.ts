@@ -108,6 +108,21 @@ describe('TestRunner.runBatches', () => {
         expect(getNextBatch).toHaveBeenCalledTimes(4);
     });
 
+    it('claims a batch only when a worker is free', async () => {
+        const { run, getNextBatch, runs } = makeRunner([makeBatch('a'), makeBatch('b')], 1);
+        const result = run();
+        await vi.waitFor(() => expect(runs).toHaveLength(1));
+        await flush();
+        // The second batch stays on the queue for other shards while the only worker is busy
+        expect(getNextBatch).toHaveBeenCalledTimes(1);
+
+        runs[0].resolve();
+        await vi.waitFor(() => expect(runs).toHaveLength(2));
+        expect(getNextBatch).toHaveBeenCalledTimes(2);
+        runs[1].resolve();
+        await expect(result).resolves.toBeUndefined();
+    });
+
     it('waits for running batches after one fails and stops claiming new ones', async () => {
         const error = new Error('saveTestResult failed');
         const { run, getNextBatch, runs, isSettled } = makeRunner(
@@ -116,24 +131,21 @@ describe('TestRunner.runBatches', () => {
         );
         const result = run();
         await vi.waitFor(() => expect(runs).toHaveLength(3));
-        // The fourth batch is already claimed while waiting for a free worker
-        expect(getNextBatch).toHaveBeenCalledTimes(4);
+        expect(getNextBatch).toHaveBeenCalledTimes(3);
 
         runs[0].reject(error);
-        // The claimed batch is off the queue, so it still runs
-        await vi.waitFor(() => expect(runs).toHaveLength(4));
         await flush();
-        expect(getNextBatch).toHaveBeenCalledTimes(4);
+        // No batch is claimed after the error, but the running ones finish
+        expect(getNextBatch).toHaveBeenCalledTimes(3);
         expect(isSettled()).toBe(false);
 
         runs[1].resolve();
-        runs[2].resolve();
         await flush();
         expect(isSettled()).toBe(false);
 
-        runs[3].resolve();
+        runs[2].resolve();
         await expect(result).rejects.toBe(error);
-        expect(runs).toHaveLength(4);
+        expect(runs).toHaveLength(3);
     });
 
     it('waits for running batches when claiming the next batch fails', async () => {
