@@ -25,10 +25,6 @@ export interface BaseTestResult {
     duration: number;
 }
 
-export interface TestReportResult extends BaseTestResult {
-    tests: TestInfoResult[];
-}
-
 export interface TestInfoResult extends BaseTestResult {
     ok: boolean;
     error: TestResult['error'];

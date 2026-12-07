@@ -56,9 +56,9 @@ export class FileShardHandler implements ShardHandler {
         return withLock(resultsFile, async () => {
             const results = JSON.parse(await readFile(resultsFile, 'utf-8')) as ResultTestItem[];
             const failed: TestItem[] = results
-                .filter((r) => r.status === TestStatus.Failed)
+                .filter((r) => r.report.status === TestStatus.Failed)
                 .map(({ testId, order, timeout, ema, meta }) => ({ testId, order, timeout, ema, meta }));
-            const rest = results.filter((r) => r.status !== TestStatus.Failed);
+            const rest = results.filter((r) => r.report.status !== TestStatus.Failed);
             // Keep tests the previous run never claimed, e.g. after it was interrupted
             const unclaimed = JSON.parse(await readFile(queueFile, 'utf-8')) as TestItem[];
             // A crash between claim and queue write can leave a test both claimed and queued/with a result

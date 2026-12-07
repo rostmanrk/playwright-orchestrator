@@ -1,11 +1,7 @@
-import {
-    BaseAdapter,
-    TestStatus,
-    TestRunReport,
-    HistoryItem,
-    SaveTestResultParams,
-} from '@playwright-orchestrator/core';
+import { EMPTY_TEST_HISTORY } from '@playwright-orchestrator/core';
+import type { Adapter, RecordedResult, RecordResult, TestItem, TestRunReport } from '@playwright-orchestrator/core';
 import { injectable, inject } from 'inversify';
+import { MongoServerError } from 'mongodb';
 import type { CreateArgs } from './create-args.js';
 import { MongoConnection } from './mongo-connection.js';
 import { TestDocument, TestInfoDocument, TestRunDocument } from './types.js';
@@ -13,8 +9,11 @@ import { MONGO_CONFIG, MONGO_CONNECTION } from './symbols.js';
 import { generateTestId, generateRunId } from './helpers.js';
 
 const MAX_ORDER = 0b1111111111111111;
+const MAX_RECORD_ATTEMPTS = 10;
+const DUPLICATE_KEY = 11000;
+
 @injectable()
-export class MongoDbAdapter extends BaseAdapter {
+export class MongoDbAdapter implements Adapter {
     private readonly runsCollection: string;
     private readonly testsCollection: string;
     private readonly testsInfoCollection: string;
@@ -24,7 +23,6 @@ export class MongoDbAdapter extends BaseAdapter {
         @inject(MONGO_CONFIG) { collectionNamePrefix }: CreateArgs,
         @inject(MONGO_CONNECTION) connection: MongoConnection,
     ) {
-        super();
         this.connection = connection;
         this.runsCollection = `${collectionNamePrefix}_test_runs`;
         this.testsCollection = `${collectionNamePrefix}_tests`;
@@ -38,74 +36,61 @@ export class MongoDbAdapter extends BaseAdapter {
         }
         const { config, shards } = run;
         const tests = await this.tests
-            .find(this.generateTestIdQuery(runId, TestStatus.Failed, TestStatus.Passed))
+            .find({
+                _id: { $gte: generateTestId(runId, 0), $lt: generateTestId(runId, MAX_ORDER) },
+                report: { $exists: true },
+            })
             .toArray();
-        return {
-            runId,
-            config,
-            shards,
-            tests: tests.map(({ status, report, meta: { file, position, projects } }) => {
-                const { duration, fails, title, lastSuccessfulRun, ema } = report!;
-                return {
-                    file,
-                    position,
-                    projects,
-                    status,
-                    title,
-                    duration,
-                    fails,
-                    lastSuccessfulRunTimestamp: lastSuccessfulRun?.getTime(),
-                    averageDuration: ema,
-                };
-            }),
-        };
+        return { runId, config, shards, tests: tests.map(({ report }) => report!) };
     }
 
-    async getTestEma(testId: string): Promise<number> {
-        const doc = await this.testInfo.findOne({ _id: testId });
-        return doc?.ema ?? 0;
-    }
-
-    async saveTestResult({ runId, test, item, historyWindow, newEma }: SaveTestResultParams): Promise<void> {
-        const updatedDoc = await this.testInfo.findOneAndUpdate(
-            { _id: test.testId },
-            {
-                $set: { ema: newEma },
-                // @ts-expect-error MongoDB typings reject $push with $each/$slice on this document type
-                $push: {
-                    history: {
-                        $each: [{ duration: item.duration, status: item.status, updated: new Date(item.updated) }],
-                        $slice: -historyWindow,
-                    },
-                },
-            },
-            { returnDocument: 'after' },
-        );
-        const history: HistoryItem[] = (updatedDoc?.history ?? []).map((h) => ({
-            status: h.status,
-            duration: h.duration,
-            updated: h.updated instanceof Date ? h.updated.getTime() : (h.updated as number),
-        }));
-        const report = this.buildReport(test, item, newEma, history);
-        const testDocId = generateTestId(runId, test.order);
+    async recordTestResult(runId: string, test: TestItem, record: RecordResult): Promise<void> {
+        const { report } = await this.recordTestHistory(test.testId, record);
         await this.tests.updateOne(
-            { _id: testDocId },
-            {
-                $set: {
-                    status: report.status,
-                    updated: new Date(),
-                    report: {
-                        duration: report.duration,
-                        title: report.title,
-                        ema: report.averageDuration,
-                        fails: report.fails,
-                        lastSuccessfulRun: report.lastSuccessfulRunTimestamp
-                            ? new Date(report.lastSuccessfulRunTimestamp)
-                            : undefined,
-                    },
-                },
-            },
+            { _id: generateTestId(runId, test.order) },
+            { $set: { status: report.status, updated: new Date(), report } },
+            { ignoreUndefined: true },
         );
+    }
+
+    /** Compare-and-set on `version`, retried while another run writes the same test history */
+    private async recordTestHistory(testId: string, record: RecordResult): Promise<RecordedResult> {
+        for (let attempt = 1; ; attempt++) {
+            const stored = await this.testInfo.findOne({ _id: testId });
+            const recorded = record(
+                stored
+                    ? {
+                          ema: stored.ema,
+                          history: stored.history.map((item) => ({ ...item, updated: item.updated.getTime() })),
+                      }
+                    : EMPTY_TEST_HISTORY,
+            );
+            const history = recorded.history.map((item) => ({ ...item, updated: new Date(item.updated) }));
+            if (await this.writeTestHistory(testId, stored, recorded.ema, history)) return recorded;
+            if (attempt >= MAX_RECORD_ATTEMPTS) throw new Error(`Test history of ${testId} kept changing`);
+        }
+    }
+
+    private async writeTestHistory(
+        testId: string,
+        stored: TestInfoDocument | null,
+        ema: number,
+        history: TestInfoDocument['history'],
+    ): Promise<boolean> {
+        if (!stored) {
+            try {
+                await this.testInfo.insertOne({ _id: testId, create: new Date(), ema, history, version: 1 });
+                return true;
+            } catch (error) {
+                if (error instanceof MongoServerError && error.code === DUPLICATE_KEY) return false;
+                throw error;
+            }
+        }
+        const { matchedCount } = await this.testInfo.updateOne(
+            { _id: testId, version: stored.version ?? { $exists: false } },
+            { $set: { ema, history }, $inc: { version: 1 } },
+        );
+        return matchedCount === 1;
     }
 
     private get runs() {
@@ -118,15 +103,5 @@ export class MongoDbAdapter extends BaseAdapter {
 
     private get testInfo() {
         return this.connection.db.collection<TestInfoDocument>(this.testsInfoCollection);
-    }
-
-    private generateTestIdQuery(runId: string, ...statuses: TestStatus[]) {
-        return {
-            _id: {
-                $gte: generateTestId(runId, 0),
-                $lt: generateTestId(runId, MAX_ORDER),
-            },
-            status: { $in: statuses },
-        };
     }
 }

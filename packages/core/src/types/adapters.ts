@@ -1,4 +1,3 @@
-import type { TestReportResult } from './reporter.js';
 import type { RunStatus, TestConfig, TestStatus } from './test-info.js';
 import type { TestDetailsAnnotation } from '@playwright/test';
 
@@ -67,13 +66,6 @@ export interface TestItem {
     };
 }
 
-export interface ResultTestParams {
-    runId: string;
-    test: TestItem;
-    testResult: TestReportResult;
-    config: TestRunConfig;
-}
-
 export interface SaveTestRunParams {
     runId: string;
     args: string[];
@@ -101,14 +93,6 @@ export interface HistoryItem {
     status: TestStatus;
     duration: number;
     updated: number;
-}
-
-export interface SaveTestResultParams {
-    runId: string;
-    test: TestItem;
-    item: HistoryItem;
-    historyWindow: number;
-    newEma: number;
 }
 
 export interface TestRunContext {

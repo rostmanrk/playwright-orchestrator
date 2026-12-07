@@ -5,12 +5,13 @@ import type { CreateArgs } from './create-args.js';
 import { MySQLPool } from './mysql-pool.js';
 import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { MYSQL_CONFIG, MYSQL_POOL } from './symbols.js';
+import { withDeadlockRetry } from './deadlock-retry.js';
+
+const INSERT_CHUNK_SIZE = 500;
 
 interface TestInfo extends RowDataPacket {
-    id: number;
-    ema: number;
-    created: Date;
     name: string;
+    ema: number;
     fails: number;
 }
 
@@ -33,53 +34,45 @@ export class MySQLTestRunCreator extends BaseTestRunCreator {
     }
 
     async loadTestInfos(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
-        if (!tests.length) {
-            return new Map<string, TestSortItem>();
-        }
-        const [results] = await this.pool.query<TestInfo[][]>({
-            sql: `CREATE TEMPORARY TABLE temp_values (
-                name TEXT NOT NULL,
-                ema FLOAT DEFAULT 0,
-                created TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-            );
-
-            INSERT INTO temp_values (name)
-            VALUES ${tests.map(() => '(?)').join(', ')};
-
-            INSERT INTO ?? (name, ema, created)
-            SELECT * FROM temp_values t WHERE NOT EXISTS (
-                SELECT 1 FROM ??
-                WHERE name = t.name
-            );
-
-            SELECT
-                id,
-                name,
-                ema,
-                created,
-                (
-                    SELECT COUNT(*) FROM ??
-                    WHERE status = ? AND test_info_id = info.id
-                ) AS fails
-            FROM ?? info
-            WHERE name IN (SELECT name FROM temp_values);
-
-            DROP TEMPORARY TABLE IF EXISTS temp_values;`,
-            values: [
-                ...tests.map((t) => t.testId),
-                this.testInfoTable,
-                this.testInfoTable,
-                this.testInfoHistoryTable,
-                TestStatus.Failed,
-                this.testInfoTable,
-            ],
-        });
-
         const testInfoMap = new Map<string, TestSortItem>();
-        for (const test of results[3]) {
-            testInfoMap.set(test.name, { ema: test.ema, fails: test.fails });
+        if (!tests.length) return testInfoMap;
+        const names = [...new Set(tests.map((t) => t.testId))];
+        await withDeadlockRetry(() => this.insertMissingTestInfos(names));
+        const [rows] = await this.pool.query<TestInfo[]>({
+            sql: `SELECT name, ema, (
+                    SELECT COUNT(*) FROM ?? WHERE status = ? AND test_info_id = info.id
+                ) AS fails
+                FROM ?? info WHERE name IN (?)`,
+            values: [this.testInfoHistoryTable, TestStatus.Failed, this.testInfoTable, names],
+        });
+        for (const { name, ema, fails } of rows) {
+            testInfoMap.set(name, { ema, fails: +fails });
         }
         return testInfoMap;
+    }
+
+    /** Sorted, at READ COMMITTED, so parallel creates wait for each other instead of deadlocking on gap locks */
+    private async insertMissingTestInfos(names: string[]): Promise<void> {
+        const [existing] = await this.pool.query<TestInfo[]>({
+            sql: `SELECT name FROM ?? WHERE name IN (?)`,
+            values: [this.testInfoTable, names],
+        });
+        const existingNames = new Set(existing.map(({ name }) => name));
+        const missing = names.filter((name) => !existingNames.has(name)).sort();
+        if (!missing.length) return;
+        const connection = await this.pool.getConnection();
+        try {
+            for (let start = 0; start < missing.length; start += INSERT_CHUNK_SIZE) {
+                const chunk = missing.slice(start, start + INSERT_CHUNK_SIZE);
+                await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+                await connection.query({
+                    sql: `INSERT IGNORE INTO ?? (name, ema) VALUES ${chunk.map(() => '(?, 0)').join(', ')}`,
+                    values: [this.testInfoTable, ...chunk],
+                });
+            }
+        } finally {
+            connection.release();
+        }
     }
 
     async saveRunData(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {

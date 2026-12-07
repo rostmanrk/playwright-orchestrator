@@ -26,7 +26,7 @@ EMA = current * k + previous_ema * (1 - k)
 value = EMA * (failure_count / history_window + 1)     (only when failure_count > 0)
 ```
 
-- `calculateEMA` in [base-adapter.ts](../../packages/core/src/adapters/base-adapter.ts) runs every time a result is saved. A test with no stored EMA starts at its first duration.
+- `calculateEMA` in [result-recording.ts](../../packages/core/src/adapters/result-recording.ts) runs every time a result is saved. A test with no stored EMA starts at its first duration.
 - `extractCompareValue` in [base-test-run-creator.ts](../../packages/core/src/adapters/base-test-run-creator.ts) applies the failure weight and `sortTests` sorts descending.
 - `window` is `--history-window` (default 10). It limits how many results are kept per test and is the divisor of the failure ratio.
 - Tests with no history get an estimate instead, see [0002](0002-estimate-new-tests-from-medians.md).

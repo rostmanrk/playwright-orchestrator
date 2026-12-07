@@ -4,6 +4,7 @@ import { Grouping } from '../types/adapters.js';
 import { TestInfoResult, TestReportEvent } from '../types/reporter.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
 import type { Adapter } from '../adapters/adapter.js';
+import { recordResult } from '../adapters/result-recording.js';
 import { SYMBOLS } from '../symbols.js';
 import { Project, TestStatus } from '../types/test-info.js';
 import { getTestId } from '../helpers/get-test-id.js';
@@ -240,15 +241,12 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
     }
 
     private async saveTestResult(test: TestItem, results: TestInfoResult[], status: TestStatus) {
-        await this.adapter.updateTestWithResults(status, {
-            runId: this.runContext.runId,
-            test,
-            testResult: {
-                // No results: keep the estimate so EMA isn't dragged to 0
-                duration: results.length > 0 ? results.reduce((acc, r) => acc + r.duration, 0) : test.ema,
-                tests: results,
-            },
-            config: this.config,
-        });
+        // No results: keep the estimate so EMA isn't dragged to 0
+        const duration = results.length > 0 ? results.reduce((acc, r) => acc + r.duration, 0) : test.ema;
+        const item = { status, duration, updated: Date.now() };
+        const { historyWindow } = this.config.options;
+        await this.adapter.recordTestResult(this.runContext.runId, test, (testHistory) =>
+            recordResult(testHistory, item, historyWindow, test),
+        );
     }
 }

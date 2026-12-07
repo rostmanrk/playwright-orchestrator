@@ -47,7 +47,20 @@ function claimedBy(test: TestItem, shardId: string): TestItem {
 }
 
 function makeResult(test: TestItem, status: TestStatus): ResultTestItem {
-    return { ...test, status, report: { duration: 1, ema: test.ema, fails: 0, title: test.testId } };
+    const { file, position, projects } = test.meta;
+    return {
+        ...test,
+        report: {
+            file,
+            position,
+            projects,
+            status,
+            duration: 1,
+            averageDuration: test.ema,
+            fails: 0,
+            title: test.testId,
+        },
+    };
 }
 
 async function writeJson(file: string, data: unknown) {

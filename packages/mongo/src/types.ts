@@ -1,4 +1,4 @@
-import { RunStatus, TestItem, TestRunConfig, TestShard, TestStatus } from '@playwright-orchestrator/core';
+import { RunStatus, TestItem, TestReport, TestRunConfig, TestShard, TestStatus } from '@playwright-orchestrator/core';
 import { Binary, Document } from 'mongodb';
 
 export interface TestRunDocument extends Document {
@@ -15,21 +15,15 @@ export interface TestDocument extends Document, Omit<TestItem, 'order'> {
     order?: number;
     status: TestStatus;
     updated: Date;
-    report?: TestItemReport;
-}
-
-export interface TestItemReport {
-    duration: number;
-    title: string;
-    fails: number;
-    ema: number;
-    lastSuccessfulRun?: Date;
+    report?: TestReport;
 }
 
 export interface TestInfoDocument extends Document {
     _id: string;
     create: Date;
     ema: number;
+    /** Incremented by every result; missing on documents written before it was added */
+    version?: number;
     history: {
         duration: number;
         status: TestStatus;
