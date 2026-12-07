@@ -78,6 +78,7 @@ Code: [packages/redis/src](../../packages/redis/src). Keys are `{prefix}:{TR|T|T
 - **Keys in `KEYS`.** Every key a script reads or writes is passed in `KEYS`, not built inside the script, so ACLs and proxies can see them.
 - **Repeat run.** The `Finished` to `RepeatRun` transition is an atomic compare-and-set in a script. Only the shard that wins it moves the `failed` list back to the queue and resets the counters, then requeues abandoned claims in a second script. Both go to the main queue key.
 - **`aliveUntil` is in its own hash** (`heartbeats`), so a heartbeat is one `HSET` and does not rewrite the shard JSON. It is merged into the shards when dead shards are computed.
+- **Recording a result** runs on an isolated connection (`executeIsolated`): `WATCH` the test's `history` and `ema` keys, read them, let core apply the result, then one `MULTI` rewrites the history, sets `ema` and `fails` (which `create` reads), stores the report, releases the claim and, for a failed test, pushes it to `failed`. `EXEC` fails with `WatchError` if another run changed the history meanwhile, and the adapter retries. A script cannot do this, because core applies the result in JavaScript.
 - **Results are keyed by test** in the `reports` hash, so a repeat run replaces the earlier result of a test. Older runs stored results in a list (`report`), and `getReportData` still reads it when the hash is empty.
 - Every key has a TTL (`--ttl` in days).
 - [RedisConnection](../../packages/redis/src/redis-connection.ts) attaches an `error` listener, see below.

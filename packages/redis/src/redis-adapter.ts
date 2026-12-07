@@ -1,24 +1,27 @@
-import {
-    BaseAdapter,
-    TestRunConfig,
-    TestStatus,
-    TestRunReport,
+import { TestStatus } from '@playwright-orchestrator/core';
+import type {
+    Adapter,
     HistoryItem,
-    SaveTestResultParams,
+    RecordResult,
+    TestItem,
+    TestReport,
+    TestRunConfig,
+    TestRunReport,
+    TestShard,
 } from '@playwright-orchestrator/core';
 import { injectable, inject } from 'inversify';
 import type { CreateArgs } from './create-args.js';
 import { RedisConnection } from './redis-connection.js';
-import { SetOptions } from 'redis';
+import { WatchError } from 'redis';
 import { REDIS_CONFIG, REDIS_CONNECTION } from './symbols.js';
-import type { TestShard } from '@playwright-orchestrator/core';
 
 const TEST_INFO = 'TI';
 const TESTS = 'T';
 const TEST_RUN = 'TR';
+const MAX_RECORD_ATTEMPTS = 10;
 
 @injectable()
-export class RedisAdapter extends BaseAdapter {
+export class RedisAdapter implements Adapter {
     private readonly _namePrefix: string;
     private readonly ttl: number;
     private readonly connection: RedisConnection;
@@ -27,7 +30,6 @@ export class RedisAdapter extends BaseAdapter {
         @inject(REDIS_CONFIG) { namePrefix, ttl }: CreateArgs,
         @inject(REDIS_CONNECTION) connection: RedisConnection,
     ) {
-        super();
         this._namePrefix = namePrefix;
         this.ttl = ttl * 24 * 60 * 60;
         this.connection = connection;
@@ -36,66 +38,65 @@ export class RedisAdapter extends BaseAdapter {
     async getReportData(runId: string): Promise<TestRunReport> {
         const client = await this.connection.getClient();
         const { config, shards } = await this.loadTestRunConfig(runId);
-        if (!config) throw new Error(`Run ${runId} not found`);
         const baseKey = `${this._namePrefix}:${TEST_RUN}:${runId}`;
         let entries = await client.hVals(`${baseKey}:reports`);
         if (entries.length === 0) {
             // Runs saved by older versions kept every result in a list
             entries = await client.lRange(`${baseKey}:report`, 0, -1);
         }
-        const reports = entries.map((el) => JSON.parse(el));
-
-        return {
-            runId,
-            config,
-            shards,
-            tests: reports.map(({ testId, ...report }) => ({
-                ...report,
-            })),
-        };
+        return { runId, config, shards, tests: entries.map((entry) => JSON.parse(entry) as TestReport) };
     }
 
-    async getTestEma(testId: string): Promise<number> {
+    async recordTestResult(runId: string, test: TestItem, record: RecordResult): Promise<void> {
         const client = await this.connection.getClient();
-        return +((await client.get(`${this._namePrefix}:${TEST_INFO}:${testId}:ema`)) ?? 0);
+        for (let attempt = 1; ; attempt++) {
+            try {
+                await client.executeIsolated((isolatedClient) =>
+                    this.recordWatched(isolatedClient, runId, test, record),
+                );
+                return;
+            } catch (error) {
+                if (!(error instanceof WatchError) || attempt >= MAX_RECORD_ATTEMPTS) throw error;
+            }
+        }
     }
 
-    async saveTestResult({ runId, test, item, historyWindow, newEma }: SaveTestResultParams): Promise<void> {
-        const client = await this.connection.getClient();
-        const baseTestInfoKey = `${this._namePrefix}:${TEST_INFO}:${test.testId}`;
-        const updateOptions: SetOptions = { EX: this.ttl };
-        await client
-            .multi()
-            .rPush(`${baseTestInfoKey}:history`, JSON.stringify(item))
-            .expire(`${baseTestInfoKey}:history`, this.ttl)
-            .eval(
-                `local length = redis.call('LLEN', KEYS[1])
-                local maxItems = tonumber(ARGV[1])
-                if length > maxItems then
-                    redis.call('LPOP', KEYS[1], length - maxItems)
-                end`,
-                { keys: [`${baseTestInfoKey}:history`], arguments: [historyWindow.toString()] },
-            )
-            .set(`${baseTestInfoKey}:updated`, item.updated, updateOptions)
-            .set(`${baseTestInfoKey}:ema`, newEma, updateOptions)
-            .exec();
-        const history: HistoryItem[] = (await client.lRange(`${baseTestInfoKey}:history`, 0, -1)).map((el) =>
-            JSON.parse(el),
-        );
-        const report = this.buildReport(test, item, newEma, history);
-        // Keyed by test: a repeat run replaces the earlier result
+    /** `exec` throws `WatchError` when another client changed the test history after it was read */
+    private async recordWatched(
+        client: Awaited<ReturnType<RedisConnection['getClient']>>,
+        runId: string,
+        test: TestItem,
+        record: RecordResult,
+    ): Promise<void> {
+        const testInfoKey = `${this._namePrefix}:${TEST_INFO}:${test.testId}`;
+        const historyKey = `${testInfoKey}:history`;
+        const emaKey = `${testInfoKey}:ema`;
+        await client.watch([historyKey, emaKey]);
+        const [ema, history] = await Promise.all([client.get(emaKey), client.lRange(historyKey, 0, -1)]);
+        const recorded = record({
+            ema: +(ema ?? 0),
+            history: history.map((item) => JSON.parse(item) as HistoryItem),
+        });
         const reportKey = `${this._namePrefix}:${TEST_RUN}:${runId}:reports`;
-        const pipeline = client
-            .multi()
-            .set(`${baseTestInfoKey}:fails`, report.fails, updateOptions)
-            .hSet(reportKey, test.testId, JSON.stringify({ ...report, testId: test.testId }))
+        const transaction = client.multi().del(historyKey);
+        if (recorded.history.length > 0) {
+            transaction.rPush(
+                historyKey,
+                recorded.history.map((item) => JSON.stringify(item)),
+            );
+        }
+        transaction
+            .expire(historyKey, this.ttl)
+            .set(emaKey, recorded.ema, { EX: this.ttl })
+            .set(`${testInfoKey}:fails`, recorded.report.fails, { EX: this.ttl })
+            .hSet(reportKey, test.testId, JSON.stringify(recorded.report))
             .expire(reportKey, this.ttl)
             .hDel(`${this._namePrefix}:${TESTS}:${runId}:claimed`, test.testId)
             .hDel(`${this._namePrefix}:${TESTS}:${runId}:claimed:shard`, test.testId);
-        if (item.status === TestStatus.Failed) {
-            pipeline.rPush(`${this._namePrefix}:${TESTS}:${runId}:failed`, JSON.stringify(test));
+        if (recorded.report.status === TestStatus.Failed) {
+            transaction.rPush(`${this._namePrefix}:${TESTS}:${runId}:failed`, JSON.stringify(test));
         }
-        await pipeline.exec();
+        await transaction.exec();
     }
 
     private async loadTestRunConfig(
