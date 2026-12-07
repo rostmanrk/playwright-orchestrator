@@ -123,7 +123,7 @@ export class MySQLShardHandler implements ShardHandler {
             if (result.length === 0) {
                 throw new Error(`Run ${runId} not found`);
             }
-            const { updated: updatedBefore, status: statusBefore, shards } = result[0];
+            const { status: statusBefore, shards } = result[0];
             if (statusBefore === RunStatus.Finished) {
                 await client.query({
                     sql: `UPDATE ?? SET status = ?, updated = CURRENT_TIMESTAMP
@@ -139,8 +139,8 @@ export class MySQLShardHandler implements ShardHandler {
             }
             if (statusBefore === RunStatus.Created || statusBefore === RunStatus.Finished) {
                 await client.query({
-                    sql: `UPDATE ?? SET status = ? WHERE run_id = UUID_TO_BIN(?) AND status = ? AND updated <= ?`,
-                    values: [this.testsTable, TestStatus.Ready, runId, TestStatus.Failed, updatedBefore],
+                    sql: `UPDATE ?? SET status = ? WHERE run_id = UUID_TO_BIN(?) AND status = ?`,
+                    values: [this.testsTable, TestStatus.Ready, runId, TestStatus.Failed],
                 });
                 await client.query({
                     sql: `UPDATE ?? SET updated = CURRENT_TIMESTAMP, status = CASE WHEN status = ? THEN ? ELSE ? END WHERE id = UUID_TO_BIN(?)`,

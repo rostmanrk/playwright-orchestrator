@@ -46,7 +46,7 @@ The `finished` time is not used. CI reuses shard IDs, so a shard that finished t
 
 When `startShard` finds the run finished, it starts a **repeat run**. Exactly one shard performs the transition, and every adapter makes it atomic in its own way (a row lock, a conditional update, a compare-and-set script or a lock file). The repeat run puts three groups of tests back on the queue:
 
-1. Tests whose last result is failed.
+1. Tests whose last result is failed, including results saved after the run finished by a shard that was still running.
 2. Tests claimed by a dead shard that have no result (abandoned claims).
 3. Tests that were never claimed, for example because the first run was interrupted.
 

@@ -84,6 +84,27 @@ export function defineRepeatRunContract({ defineTests, createRun, openShard }: H
             expect(ids(await repeat.claimAll())).toEqual(ids(claimed));
         });
 
+        it('queues a test that failed after another shard finished', async () => {
+            const { runInfo, id } = defineTests([
+                { title: 'a', timeout: 2000 },
+                { title: 'b', timeout: 1000 },
+            ]);
+            const runId = await createRun(runInfo);
+            const slow = await openShard(runId, 'slow');
+            await slow.start();
+            const slowTest = (await slow.claim())!;
+            const fast = await openShard(runId, 'fast');
+            await fast.start();
+            for (const test of await fast.claimAll()) await fast.save(test, TestStatus.Passed, 100);
+            await fast.finish();
+            await slow.save(slowTest, TestStatus.Failed, 100);
+
+            const repeat = await openShard(runId, 'repeat');
+            await repeat.start();
+
+            expect(ids(await repeat.claimAll())).toEqual([id('a')]);
+        });
+
         it('queues each test once when shards start together', async () => {
             const titles = ['a', 'b', 'c', 'd', 'e'];
             const { runId, id } = await runFirstPass(titles.map((title) => [title, TestStatus.Failed]));
