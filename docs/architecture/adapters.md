@@ -15,12 +15,12 @@ Defined in [packages/core/src/adapters](../../packages/core/src/adapters) and [t
 | [Initializer](../../packages/core/src/adapters/initializer.ts)         | `init`                 | Creates tables, collections or directories and migrates old schemas. Idempotent                         |
 | [TestRunCreator](../../packages/core/src/adapters/test-run-creator.ts) | `create`               | Loads each test's EMA and failure count, sorts, and saves the run, the queue and the counters           |
 | [ShardHandler](../../packages/core/src/adapters/shard-handler.ts)      | `run`                  | `startShard`, `finishShard`, `heartbeat`, `getNextTest`, `getNextTestByProject`, `getRemainingCounters` |
-| [Adapter](../../packages/core/src/adapters/adapter.ts)                 | `run`, `create-report` | `updateTestWithResults` (save a result and update history) and `getReportData`                          |
+| [Adapter](../../packages/core/src/adapters/adapter.ts)                 | `run`, `create-report` | `recordTestResult` (store a result and the test history) and `getReportData`                            |
 
-Two base classes hold the logic that must not differ between backends:
+Core holds the logic that must not differ between backends:
 
 - [BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts) does everything in `create` except storage. An adapter implements `loadTestInfos` and `saveRunData`, and may set `reverseSortOrder`. See [scheduling.md](scheduling.md).
-- [BaseAdapter](../../packages/core/src/adapters/base-adapter.ts) computes the new EMA and builds the report row. An adapter implements `getTestEma`, `saveTestResult` and `getReportData`.
+- [result-recording.ts](../../packages/core/src/adapters/result-recording.ts) computes the new EMA, the history and the report row. See [Result recording](#result-recording).
 
 Each adapter package exports `register(container, options)` and `createOptions(command)`. Dead shard logic is shared: adapters call `getAliveUntil` and `getDeadShardIds` from [claim.ts](../../packages/core/src/helpers/claim.ts), and must not reimplement it. See [shard-lifecycle.md](shard-lifecycle.md).
 
@@ -32,8 +32,6 @@ Each adapter package exports `register(container, options)` and `createOptions(c
 - `record` is pure, so an adapter that retries after a write conflict calls it again with the history it reloaded.
 - The EMA is read inside the same step, so two runs saving the same test do not lose an update.
 - The result's `updated` time comes from the host clock in core, not from the database.
-
-Adapters move to `recordTestResult` one at a time; until then `TestEventHandler` uses `updateTestWithResults` for an adapter that does not implement it.
 
 ## All adapters must behave the same
 
@@ -65,7 +63,7 @@ Details that matter when changing it ([file-utils.ts](../../packages/file/src/fi
 - **Lock order** is queue file, then config file, then results file. Never take the queue lock while holding the config lock, or two shards can deadlock. The claimed file is guarded by the queue lock. `startShard` takes queue, config and results in that order. `getNextTest` takes queue, then config for the counters. Saving a result takes the history, results and queue locks one at a time, never nested.
 - **`withLock`** retries every 50 to 100 ms for 200 retries, which spans about 20 seconds. That is longer than the 10 seconds after which `proper-lockfile` treats a lock as stale, so a lock left by a crashed process is eventually taken over. The library default backoff starts at 1 second and doubles, which made shards wait for seconds on locks held for milliseconds.
 - **Atomic writes** (`writeFileAtomic`): write a temp file in the same directory, `fsync` it, rename it over the target, then `fsync` the directory. The directory sync is skipped on Windows, which cannot open a directory. Readers never see a partial file and a crash never leaves a truncated one. See [ADR 0009](../decisions/0009-file-adapter-locking-and-atomic-writes.md).
-- **Claim ordering.** `getNextTest` writes the claimed file first and the queue second. `saveTestResult` writes the result first and removes the claim last. A crash between the steps leaves a test in both places (claimed and queued, or claimed and with a result). The repeat run skips a claimed test that is already queued or has a result.
+- **Claim ordering.** `getNextTest` writes the claimed file first and the queue second. `recordTestResult` writes the result first and removes the claim last. A crash between the steps leaves a test in both places (claimed and queued, or claimed and with a result). The repeat run skips a claimed test that is already queued or has a result.
 - **Queue order.** The creator sets `reverseSortOrder`, so the array is ascending by `ema` and the next test is taken from the end. A repeat run rewrites the queue sorted by descending `order`, so the end is still the next test. With project grouping `getNextTestByProject` takes the last test that has the project.
 - A run created before claims were recorded has no claimed file, and `readClaimedTests` treats that as no claims.
 
@@ -104,7 +102,7 @@ Code: [packages/pg/src](../../packages/pg/src) and [packages/mysql/src](../../pa
 - A test's `status` column is `TestStatus`: ready, ongoing, failed or passed. **Claim** selects the lowest `order_num` that is ready, with `FOR UPDATE SKIP LOCKED`, and updates it to ongoing in the same transaction, setting `meta.shardId` and decrementing the counters. The project filter is `meta->'projects' @>` in pg and `JSON_CONTAINS(JSON_EXTRACT(meta, '$.projects'), ...)` in mysql.
 - **`startShard`** locks the run row with `FOR UPDATE`, which makes the repeat transition atomic. For a finished run it sets ongoing tests of dead shards back to ready, sets failed tests to ready, recomputes the counters with `COUNT` and `SUM(ema)`, and updates the run status. It then upserts the shard with a new `aliveUntil`.
 - The heartbeat is a single `jsonb_set` or `JSON_SET` on `shards`.
-- **Recording a result** runs in one transaction: it locks the `test_info` row with `FOR UPDATE`, rewrites the test's history rows with the history core returns, and writes the report row. In pg `test_info.name` has no unique constraint, so inserting a `test_info` row takes a transaction-scoped advisory lock keyed by table and test name, then checks again ([test-info-inserts.ts](../../packages/pg/src/test-info-inserts.ts)). `create` inserts only missing names, in transactions of at most 500 names locked in key order: advisory locks use the shared lock table, which one transaction locking thousands of names could exhaust. mysql has a unique index on `name` and inserts a missing row with `INSERT IGNORE`. It locks the row and deletes history rows by primary key only: InnoDB takes gap locks on secondary indexes, which deadlock parallel saves of different tests.
+- **Recording a result** runs in one transaction: it locks the `test_info` row with `FOR UPDATE`, rewrites the test's history rows with the history core returns, and writes the report row. In pg `test_info.name` has no unique constraint, so inserting a `test_info` row takes a transaction-scoped advisory lock keyed by table and test name, then checks again ([test-info-inserts.ts](../../packages/pg/src/test-info-inserts.ts)). `create` inserts only missing names, in transactions of at most 500 names locked in key order: advisory locks use the shared lock table, which one transaction locking thousands of names could exhaust. mysql has a unique index on `name` and inserts a missing row with `INSERT IGNORE`. It runs at `READ COMMITTED`, so the history read after waiting for the row lock sees the other save's commit (`REPEATABLE READ` would read the snapshot from before the wait), and it locks the row and deletes history rows by primary key only: InnoDB takes gap locks on secondary indexes, which deadlock parallel saves of different tests.
 - **Migrations live in the initializer** ([pg-initializer.ts](../../packages/pg/src/pg-initializer.ts), [mysql-initializer.ts](../../packages/mysql/src/mysql-initializer.ts)). They add columns and move data when a column is missing, and run each time `init` runs. A schema change needs a migration there and an "Upgrading to vX" entry in the [Migration guide](../guide/migration.md) telling users to re-run `init`.
 - **Error listeners.** [PgPool](../../packages/pg/src/pg-pool.ts) listens for `error` on the pool and on each connected client. Without a listener Node treats a socket error as uncaught and exits. The pool drops the broken connection and opens a new one, so logging is enough. See [ADR 0011](../decisions/0011-error-listeners-on-db-clients.md). The mysql pool has no such listener.
 
@@ -121,7 +119,7 @@ Code: [packages/mongo/src](../../packages/mongo/src). Three collections with the
 ## Adding a storage adapter
 
 1. Create `packages/{name}/` with its own `package.json`. [packages/file](../../packages/file) is the simplest example.
-2. Implement `Adapter`, `Initializer`, `ShardHandler` and `TestRunCreator`. Extend `BaseAdapter` and `BaseTestRunCreator`. Use `getAliveUntil` and `getDeadShardIds` from core. Make claims atomic, and make the finished to repeat transition happen once.
+2. Implement `Adapter`, `Initializer`, `ShardHandler` and `TestRunCreator`. Extend `BaseTestRunCreator`, and implement `recordTestResult` as one atomic read-modify-write of the test history. Use `getAliveUntil` and `getDeadShardIds` from core. Make claims atomic, and make the finished to repeat transition happen once.
 3. Export `register(container, options)` and `createOptions(command)`. Attach error listeners to long-lived clients, and close them in a `@preDestroy` hook.
 4. Add the package name to [plugins-list.ts](../../packages/core/src/plugins-list.ts), an e2e test in [tests/e2e](../../tests/e2e) that uses the shared storage suite, and a job in `.github/workflows/pr.yml`.
 5. Run the new adapter's e2e test and check that it passes the contract suite and produces the existing shared snapshots.

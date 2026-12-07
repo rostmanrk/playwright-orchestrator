@@ -2,7 +2,6 @@ export * from './types/adapters.js';
 export * from './types/reporter.js';
 export * from './types/test-info.js';
 export * from './adapters/adapter.js';
-export * from './adapters/base-adapter.js';
 export * from './adapters/result-recording.js';
 export * from './adapters/initializer.js';
 export * from './adapters/run-info-loader.js';

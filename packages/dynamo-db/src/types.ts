@@ -1,4 +1,4 @@
-import type { ResultTestParams, TestRunConfig, TestShard, TestItem, TestReport } from '@playwright-orchestrator/core';
+import type { TestRunConfig, TestShard, TestItem, TestReport } from '@playwright-orchestrator/core';
 import { Fields } from './constants.js';
 
 export interface TestItemDb {
@@ -35,6 +35,3 @@ export interface TestInfoItem {
     [Fields.Ttl]: number;
     [Fields.Version]: number;
 }
-
-export type DynamoResultTestParams = Omit<ResultTestParams, 'testResult'> &
-    Partial<Pick<ResultTestParams, 'testResult'>>;

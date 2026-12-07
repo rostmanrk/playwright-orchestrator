@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { PlaywrightTestEventHandler } from '../../packages/core/src/runner/test-event-handler.js';
 import { Grouping } from '../../packages/core/src/types/adapters.js';
 import type { Adapter } from '../../packages/core/src/adapters/adapter.js';
+import { EMPTY_TEST_HISTORY } from '../../packages/core/src/adapters/result-recording.js';
 import { TestExecutionReporter } from '../../packages/core/src/runner/test-execution-reporter.js';
 import { TestStatus } from '../../packages/core/src/types/test-info.js';
 import { makeConfig, makeProject, makeTestItem } from '../utils/factories.js';
@@ -67,7 +68,7 @@ function makeEvent({
 }
 
 function makeHandler() {
-    const adapter = { updateTestWithResults: vi.fn().mockResolvedValue(undefined) } as unknown as Adapter;
+    const adapter = { recordTestResult: vi.fn().mockResolvedValue(undefined) } as unknown as Adapter;
     const reporter = new TestExecutionReporter();
     vi.spyOn(reporter, 'addBatch').mockImplementation(() => {});
     // Like the real reporter, observe the promises so failed tests don't surface as unhandled rejections
@@ -81,6 +82,12 @@ function makeHandler() {
         reporter,
     );
     return { handler, adapter, reporter, addTestSpy };
+}
+
+/** The test and report row of the result the handler saved, recorded on a test with no history */
+function savedResult(adapter: Adapter) {
+    const [[, test, record]] = vi.mocked(adapter.recordTestResult).mock.calls;
+    return { test, report: record(EMPTY_TEST_HISTORY).report };
 }
 
 /** The promise the reporter uses to show the group as passed or failed in the shard summary. */
@@ -110,7 +117,7 @@ describe('PlaywrightTestEventHandler — repeatEach', () => {
         expect(displayNames[1]).toContain('2/2');
     });
 
-    it('calls updateTestWithResults once after all repeat runs finish', async () => {
+    it('saves the result once after all repeat runs finish', async () => {
         const { handler, adapter } = makeHandler();
         const test = makeTestItem('bar');
         const { onData, onExit } = handler.init([test], makeHandlerConfig({ repeatEach: 2 }), 'Batch 1');
@@ -119,7 +126,7 @@ describe('PlaywrightTestEventHandler — repeatEach', () => {
         report(onData, { testId: 'bar', repeatEachIndex: 1 });
 
         await onExit(0);
-        expect(adapter.updateTestWithResults).toHaveBeenCalledTimes(1);
+        expect(adapter.recordTestResult).toHaveBeenCalledTimes(1);
     });
 });
 
@@ -133,11 +140,11 @@ describe('PlaywrightTestEventHandler — unreported tests', () => {
         const allReported = await onExit(1);
 
         expect(allReported).toBe(false);
-        expect(adapter.updateTestWithResults).toHaveBeenCalledTimes(1);
-        expect(adapter.updateTestWithResults).toHaveBeenCalledWith(
-            TestStatus.Failed,
-            expect.objectContaining({ test, testResult: { duration: 1234, tests: [] } }),
-        );
+        expect(adapter.recordTestResult).toHaveBeenCalledTimes(1);
+        expect(savedResult(adapter)).toEqual({
+            test,
+            report: expect.objectContaining({ status: TestStatus.Failed, duration: 1234 }),
+        });
         expect(reporter.error).toHaveBeenCalledWith(expect.stringContaining('crashed'));
     });
 
@@ -153,11 +160,8 @@ describe('PlaywrightTestEventHandler — unreported tests', () => {
         const allReported = await onExit(1);
 
         expect(allReported).toBe(false);
-        expect(adapter.updateTestWithResults).toHaveBeenCalledTimes(1);
-        expect(adapter.updateTestWithResults).toHaveBeenCalledWith(
-            TestStatus.Failed,
-            expect.objectContaining({ testResult: expect.objectContaining({ duration: 100 }) }),
-        );
+        expect(adapter.recordTestResult).toHaveBeenCalledTimes(1);
+        expect(savedResult(adapter).report).toMatchObject({ status: TestStatus.Failed, duration: 100 });
     });
 
     it('does not save fully reported tests twice', async () => {
@@ -171,8 +175,8 @@ describe('PlaywrightTestEventHandler — unreported tests', () => {
         const allReported = await onExit(0);
 
         expect(allReported).toBe(true);
-        expect(adapter.updateTestWithResults).toHaveBeenCalledTimes(1);
-        expect(adapter.updateTestWithResults).toHaveBeenCalledWith(TestStatus.Passed, expect.anything());
+        expect(adapter.recordTestResult).toHaveBeenCalledTimes(1);
+        expect(savedResult(adapter).report.status).toBe(TestStatus.Passed);
         expect(errorSpy).not.toHaveBeenCalled();
     });
 });
@@ -194,7 +198,7 @@ describe('PlaywrightTestEventHandler — status', () => {
         report(onData, { testId: 'multi', ok: true, project: 'chrome' });
         await onExit(1);
 
-        expect(adapter.updateTestWithResults).toHaveBeenCalledWith(TestStatus.Failed, expect.anything());
+        expect(savedResult(adapter).report.status).toBe(TestStatus.Failed);
         await expect(groupOutcome(reporter, 'multi')).rejects.toBeUndefined();
     });
 
@@ -208,7 +212,7 @@ describe('PlaywrightTestEventHandler — status', () => {
         report(onData, { testId: secondId, title: 'second', ok: true, status: 'skipped' });
         await onExit(1);
 
-        expect(adapter.updateTestWithResults).toHaveBeenCalledWith(TestStatus.Failed, expect.anything());
+        expect(savedResult(adapter).report.status).toBe(TestStatus.Failed);
         await expect(groupOutcome(reporter, '#serial')).rejects.toBeUndefined();
     });
 
@@ -219,16 +223,13 @@ describe('PlaywrightTestEventHandler — status', () => {
 
         report(onData, { testId: firstId, title: 'first', retries: 1, ok: false });
         report(onData, { testId: secondId, title: 'second', retries: 1, ok: true, status: 'skipped' });
-        expect(adapter.updateTestWithResults).not.toHaveBeenCalled();
+        expect(adapter.recordTestResult).not.toHaveBeenCalled();
         report(onData, { testId: firstId, title: 'first', retry: 1, retries: 1, ok: true });
         report(onData, { testId: secondId, title: 'second', retry: 1, retries: 1, ok: true });
         await onExit(0);
 
-        expect(adapter.updateTestWithResults).toHaveBeenCalledTimes(1);
-        expect(adapter.updateTestWithResults).toHaveBeenCalledWith(
-            TestStatus.Passed,
-            expect.objectContaining({ testResult: expect.objectContaining({ duration: 400 }) }),
-        );
+        expect(adapter.recordTestResult).toHaveBeenCalledTimes(1);
+        expect(savedResult(adapter).report).toMatchObject({ status: TestStatus.Passed, duration: 400 });
         await expect(groupOutcome(reporter, '#serial')).resolves.toBeUndefined();
     });
 
@@ -241,6 +242,6 @@ describe('PlaywrightTestEventHandler — status', () => {
         report(onData, { testId: 'flaky', repeatEachIndex: 1, ok: true });
         await onExit(0);
 
-        expect(adapter.updateTestWithResults).toHaveBeenCalledWith(TestStatus.Passed, expect.anything());
+        expect(savedResult(adapter).report.status).toBe(TestStatus.Passed);
     });
 });

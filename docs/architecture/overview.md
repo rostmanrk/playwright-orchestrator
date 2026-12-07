@@ -71,7 +71,7 @@ Adding an adapter is covered in [adapters.md](adapters.md#adding-a-storage-adapt
 | [commands/](../../packages/core/src/commands)                 | CLI commands (`init`, `create`, `run`, `create-report`), the `handle()` wrapper |
 | [runner/](../../packages/core/src/runner)                     | `TestRunner`, event handler, browser, web server and global setup managers      |
 | [batch/](../../packages/core/src/batch)                       | Batch handlers for `off`, `count`, `time` and `auto`                            |
-| [adapters/](../../packages/core/src/adapters)                 | Adapter interfaces, `BaseAdapter`, `BaseTestRunCreator`, run info loader        |
+| [adapters/](../../packages/core/src/adapters)                 | Adapter interfaces, result recording, `BaseTestRunCreator`, run info loader     |
 | [helpers/](../../packages/core/src/helpers)                   | Test IDs, test list, grep patterns, spawning Playwright, claims, signals        |
 | [playwright-tools/](../../packages/core/src/playwright-tools) | Code that runs inside Playwright: reporters, `RunBuilder`, `annotations.cts`    |
 | [reporters/](../../packages/core/src/reporters)               | Report output for `create-report`                                               |

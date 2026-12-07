@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { TestStatus } from '../../../packages/core/src/types/test-info.js';
 import type { TestReport } from '../../../packages/core/src/types/reporter.js';
-import { CLOCK_SKEW, type Harness } from './harness.js';
+import { TIMESTAMP_PRECISION, type Harness } from './harness.js';
 
 export function defineResultsContract({ defineTests, createRun, openShard }: Harness) {
     /** Runs one test in a new run each time and returns each run's report row */
-    async function runRepeatedly(statuses: [TestStatus, number][], historyWindow = 10) {
-        const { runInfo } = defineTests([{ title: 'a', timeout: 1000 }]);
+    async function runRepeatedly(
+        statuses: [TestStatus, number][],
+        historyWindow = 10,
+        runInfo = defineTests([{ title: 'a', timeout: 1000 }]).runInfo,
+    ) {
         const rows: { row: TestReport | undefined; savedFrom: number; savedTo: number }[] = [];
         for (const [status, duration] of statuses) {
             const runId = await createRun(runInfo, { historyWindow });
@@ -36,9 +39,25 @@ export function defineResultsContract({ defineTests, createRun, openShard }: Har
             expect(first.row?.averageDuration).toBeCloseTo(100);
             expect(second.row).toMatchObject({ status: TestStatus.Failed, duration: 200, fails: 1 });
             expect(second.row?.averageDuration).toBeCloseTo(200 * k + 100 * (1 - k));
-            // Some adapters take the time from the database clock, which may differ slightly from the host's
-            expect(second.row?.lastSuccessfulRunTimestamp).toBeGreaterThanOrEqual(first.savedFrom - CLOCK_SKEW);
-            expect(second.row?.lastSuccessfulRunTimestamp).toBeLessThanOrEqual(first.savedTo + CLOCK_SKEW);
+            expect(second.row?.lastSuccessfulRunTimestamp).toBeGreaterThanOrEqual(
+                first.savedFrom - TIMESTAMP_PRECISION,
+            );
+            expect(second.row?.lastSuccessfulRunTimestamp).toBeLessThanOrEqual(first.savedTo + TIMESTAMP_PRECISION);
+        });
+
+        it('keeps both results when two runs save the same test at once', async () => {
+            const { runInfo } = defineTests([{ title: 'a', timeout: 1000 }]);
+            const shards = [];
+            for (const shardId of ['one', 'two']) {
+                const shard = await openShard(await createRun(runInfo), shardId);
+                await shard.start();
+                shards.push({ shard, test: (await shard.claim())! });
+            }
+
+            await Promise.all(shards.map(({ shard, test }) => shard.save(test, TestStatus.Failed, 100)));
+            const [{ row }] = await runRepeatedly([[TestStatus.Passed, 100]], 10, runInfo);
+
+            expect(row?.fails).toBe(2);
         });
 
         it('counts fails within the history window only', async () => {

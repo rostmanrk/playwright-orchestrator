@@ -18,7 +18,7 @@ pnpm test:e2e         # tests/e2e: every storage adapter (max 2 threads)
 pnpm test-update      # Update vitest snapshots in tests/__snapshots__
 
 # Run a single test file (prefer this over running the full suite)
-npx vitest run tests/unit/base-adapter.test.ts
+npx vitest run tests/unit/result-recording.test.ts
 
 # E2E tests auto-setup their own database — no manual DB startup needed
 # For core changes, running one storage adapter's e2e test is sufficient.

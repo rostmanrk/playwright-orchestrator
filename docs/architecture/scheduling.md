@@ -8,7 +8,7 @@ Scheduling happens in two places. `create` sorts the queue ([BaseTestRunCreator]
 
 ## EMA
 
-`calculateEMA` in [base-adapter.ts](../../packages/core/src/adapters/base-adapter.ts) is called every time a test result is saved:
+`calculateEMA` in [result-recording.ts](../../packages/core/src/adapters/result-recording.ts) is called every time a test result is saved:
 
 ```
 k   = 2 / (window + 1)

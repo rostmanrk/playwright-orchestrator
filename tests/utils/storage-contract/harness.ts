@@ -51,8 +51,8 @@ interface ShardOptions {
 
 const HEARTBEAT_INTERVAL = 15_000;
 const HEARTBEAT_TIMEOUT = 60_000;
-/** Milliseconds a timestamp taken by the database may differ from the host clock */
-export const CLOCK_SKEW = 1000;
+/** mysql stores history times in whole seconds */
+export const TIMESTAMP_PRECISION = 1000;
 
 export const ids = (tests: (TestItem | undefined)[]) => tests.map((test) => test?.testId);
 export const sorted = (values: (string | undefined)[]) => [...values].sort();
@@ -155,18 +155,10 @@ export function createHarness(getStorageOptions: () => string[]) {
             },
             counters: () => shardHandler.getRemainingCounters(config!),
             save(test: TestItem, status: TestStatus, duration: number) {
-                if (adapter.recordTestResult) {
-                    const item = { status, duration, updated: Date.now() };
-                    return adapter.recordTestResult(runId, test, (testHistory) =>
-                        recordResult(testHistory, item, config!.options.historyWindow, test),
-                    );
-                }
-                return adapter.updateTestWithResults!(status, {
-                    runId,
-                    test,
-                    testResult: { duration, tests: [] },
-                    config: config!,
-                });
+                const item = { status, duration, updated: Date.now() };
+                return adapter.recordTestResult(runId, test, (testHistory) =>
+                    recordResult(testHistory, item, config!.options.historyWindow, test),
+                );
             },
             finish: () => shardHandler.finishShard(),
         };

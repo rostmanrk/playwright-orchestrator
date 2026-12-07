@@ -67,6 +67,7 @@ export class MySQLAdapter implements Adapter {
     async recordTestResult(runId: string, test: TestItem, record: RecordResult): Promise<void> {
         const client = await this.pool.getConnection();
         try {
+            await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
             await client.beginTransaction();
             const { id, ema } = await this.lockTestInfo(client, test.testId);
             const [rows] = await client.query<HistoryRow[]>({

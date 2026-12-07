@@ -51,8 +51,8 @@ Reasons: [ADR 0004](../decisions/0004-missing-results-saved-as-failed.md). The s
 
 The duration saved for an entry is the sum of the durations of all its results: every retry of every child in every project and repeat. This is the time the entry cost the shard.
 
-When nothing was reported at all, the duration falls back to the entry's scheduled estimate (`test.ema`) so the EMA is not pulled towards zero by a test that did not run. The duration then goes to `updateTestWithResults` in [base-adapter.ts](../../packages/core/src/adapters/base-adapter.ts), which computes the new EMA and saves the result. See [scheduling.md](scheduling.md).
+When nothing was reported at all, the duration falls back to the entry's scheduled estimate (`test.ema`) so the EMA is not pulled towards zero by a test that did not run. The duration then goes to `recordResult` in [result-recording.ts](../../packages/core/src/adapters/result-recording.ts), which computes the new EMA, history and report row inside the adapter's `recordTestResult`. See [scheduling.md](scheduling.md).
 
 ## Saving
 
-`saveTestResult` calls `adapter.updateTestWithResults(status, ...)` for every test of the batch in parallel. The adapter appends a history item (status, duration, time), trims the history to `--history-window`, stores the new EMA and the report, and the test no longer counts as claimed. The batch's shard-level promise resolves as passed only if every test was reported, so the console summary shows a batch as failed when some tests did not report, even if their results were saved.
+`saveTestResult` calls `adapter.recordTestResult` for every test of the batch in parallel. Core appends a history item (status, duration, host time), trims the history to `--history-window` and computes the new EMA and the report; the adapter stores them atomically, and the test no longer counts as claimed. The batch's shard-level promise resolves as passed only if every test was reported, so the console summary shows a batch as failed when some tests did not report, even if their results were saved.
