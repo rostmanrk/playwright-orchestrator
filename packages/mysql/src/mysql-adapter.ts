@@ -1,35 +1,23 @@
-import {
-    BaseAdapter,
-    TestStatus,
-    TestRunReport,
-    SaveTestResultParams,
-    TestShard,
+import type {
+    Adapter,
+    RecordResult,
     TestItem,
+    TestReport,
+    TestRunReport,
+    TestShard,
+    TestStatus,
 } from '@playwright-orchestrator/core';
 import { injectable, inject } from 'inversify';
 import type { CreateArgs } from './create-args.js';
 import { MySQLPool } from './mysql-pool.js';
-import { Pool, ResultSetHeader, RowDataPacket } from 'mysql2/promise';
+import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { MYSQL_CONFIG, MYSQL_POOL } from './symbols.js';
 
-interface Test extends RowDataPacket {
-    order_num: number;
-    timeout: number;
-    meta: TestItem['meta'];
-    report?: {
-        title: string;
-        status: TestStatus;
-        ema: number;
-        duration: number;
-        lastSuccessfulRun: number;
-        fails: number;
-    };
+interface ReportRow extends RowDataPacket {
+    report: TestReport;
 }
 
 interface Run extends RowDataPacket {
-    id: number;
-    status: number;
-    updated: Date;
     config: any;
     shards: Record<string, TestShard>;
 }
@@ -37,19 +25,17 @@ interface Run extends RowDataPacket {
 interface TestInfo extends RowDataPacket {
     id: number;
     ema: number;
-    created: Date;
-    name: string;
-    fails: number;
 }
 
 interface HistoryRow extends RowDataPacket {
+    id: number;
     status: number;
     duration: number;
     updated: number;
 }
 
 @injectable()
-export class MySQLAdapter extends BaseAdapter {
+export class MySQLAdapter implements Adapter {
     private readonly configTable: string;
     private readonly testsTable: string;
     private readonly testInfoTable: string;
@@ -57,7 +43,6 @@ export class MySQLAdapter extends BaseAdapter {
     private readonly pool: Pool;
 
     constructor(@inject(MYSQL_CONFIG) { tableNamePrefix }: CreateArgs, @inject(MYSQL_POOL) mysqlPool: MySQLPool) {
-        super();
         this.pool = mysqlPool.pool;
         this.configTable = `${tableNamePrefix}_test_runs`;
         this.testsTable = `${tableNamePrefix}_tests`;
@@ -67,131 +52,59 @@ export class MySQLAdapter extends BaseAdapter {
 
     async getReportData(runId: string): Promise<TestRunReport> {
         const [[row]] = await this.pool.query<Run[]>({
-            sql: `SELECT config, shards FROM ??
-            WHERE id = UUID_TO_BIN(?)`,
+            sql: `SELECT config, shards FROM ?? WHERE id = UUID_TO_BIN(?)`,
             values: [this.configTable, runId],
         });
         const { config, shards } = row ?? {};
         if (!config) throw new Error(`Run ${runId} not found`);
-        const [tests] = await this.pool.query<Test[]>({
-            sql: `SELECT * FROM ??
-            WHERE run_id = UUID_TO_BIN(?) AND report IS NOT NULL`,
+        const [rows] = await this.pool.query<ReportRow[]>({
+            sql: `SELECT report FROM ?? WHERE run_id = UUID_TO_BIN(?) AND report IS NOT NULL`,
             values: [this.testsTable, runId],
         });
-
-        return {
-            runId,
-            config,
-            shards,
-            tests: tests.map(({ report, meta: { file, position, projects } }) => {
-                return {
-                    averageDuration: report?.ema ?? 0,
-                    file,
-                    duration: report?.duration ?? 0,
-                    fails: report?.fails ?? 0,
-                    position,
-                    projects,
-                    status: report?.status ?? TestStatus.Ready,
-                    title: report?.title ?? '',
-                    lastSuccessfulRunTimestamp: report?.lastSuccessfulRun ?? undefined,
-                };
-            }),
-        };
+        return { runId, config, shards, tests: rows.map(({ report }) => report) };
     }
 
-    async getTestEma(testId: string): Promise<number> {
-        const [[testInfo]] = await this.pool.query<TestInfo[]>({
-            sql: `SELECT ema FROM ?? WHERE name = ?`,
-            values: [this.testInfoTable, testId],
-        });
-        return testInfo?.ema ?? 0;
-    }
-
-    async saveTestResult({ runId, test, item, historyWindow, newEma }: SaveTestResultParams): Promise<void> {
+    async recordTestResult(runId: string, test: TestItem, record: RecordResult): Promise<void> {
         const client = await this.pool.getConnection();
         try {
             await client.beginTransaction();
-            await client.query<ResultSetHeader>({
-                sql: `UPDATE ?? SET ema = ? WHERE name = ?;
-
-            INSERT INTO ?? (duration, status, updated, test_info_id)
-            SELECT ?, ?, CURRENT_TIMESTAMP, id FROM ?? WHERE name = ?;
-
-            DELETE h FROM ?? h
-            JOIN ?? t ON t.id = h.test_info_id
-            WHERE t.name = ?
-            AND h.id NOT IN (
-                SELECT id FROM (
-                    SELECT h2.id FROM ?? h2
-                    JOIN ?? t2 ON t2.id = h2.test_info_id
-                    WHERE t2.name = ?
-                    ORDER BY h2.updated DESC, h2.id DESC
-                    LIMIT ?
-                ) AS keep_rows
-            );
-            `,
-                values: [
-                    // UPDATE ?? SET ema = ? WHERE name = ?;
-                    this.testInfoTable,
-                    newEma,
-                    test.testId,
-                    // INSERT INTO ?? (duration, status, updated, test_info_id)
-                    this.testInfoHistoryTable,
-                    // SELECT ?, ?, CURRENT_TIMESTAMP, id FROM ?? WHERE name = ?;
-                    item.duration,
-                    item.status,
-                    this.testInfoTable,
-                    test.testId,
-                    // DELETE h FROM ?? h JOIN ?? t ...
-                    this.testInfoHistoryTable,
-                    this.testInfoTable,
-                    test.testId,
-                    // NOT IN (SELECT id FROM (SELECT h2.id FROM ?? h2 JOIN ?? t2 ...
-                    this.testInfoHistoryTable,
-                    this.testInfoTable,
-                    test.testId,
-                    historyWindow,
-                ],
+            const { id, ema } = await this.lockTestInfo(client, test.testId);
+            const [rows] = await client.query<HistoryRow[]>({
+                sql: `SELECT id, status, duration, UNIX_TIMESTAMP(updated) * 1000 AS updated
+                      FROM ?? WHERE test_info_id = ? ORDER BY id`,
+                values: [this.testInfoHistoryTable, id],
             });
-            const [history] = await client.query<HistoryRow[]>({
-                sql: `SELECT h.status, h.duration, UNIX_TIMESTAMP(h.updated) * 1000 AS updated
-                  FROM ?? h JOIN ?? t ON t.id = h.test_info_id
-                  WHERE t.name = ? ORDER BY h.updated, h.id`,
-                values: [this.testInfoHistoryTable, this.testInfoTable, test.testId],
-            });
-            const historyItems = history.map((h) => ({
-                status: h.status as TestStatus,
-                duration: h.duration,
-                updated: h.updated,
+            const history = rows.map(({ status, duration, updated }) => ({
+                status: status as TestStatus,
+                duration,
+                updated: +updated,
             }));
-            const report = this.buildReport(test, item, newEma, historyItems);
-            await client.query<ResultSetHeader>({
-                sql: `UPDATE ??
-            SET
-                status = ?,
-                updated = CURRENT_TIMESTAMP,
-                report = JSON_SET(
-                    COALESCE(report, '{}'),
-                    '$.title', ?,
-                    '$.duration', ?,
-                    '$.fails', ?,
-                    '$.ema', ?,
-                    '$.lastSuccessfulRun', ?,
-                    '$.status', ?
-                )
-            WHERE run_id = UUID_TO_BIN(?) AND order_num = ?`,
-                values: [
-                    this.testsTable,
-                    report.status,
-                    report.title,
-                    report.duration,
-                    report.fails,
-                    report.averageDuration,
-                    report.lastSuccessfulRunTimestamp,
-                    report.status,
-                    runId,
-                    test.order,
-                ],
+            const recorded = record({ ema, history });
+            await client.query({
+                sql: `UPDATE ?? SET ema = ? WHERE id = ?`,
+                values: [this.testInfoTable, recorded.ema, id],
+            });
+            if (rows.length > 0) {
+                await client.query({
+                    sql: `DELETE FROM ?? WHERE id IN (?)`,
+                    values: [this.testInfoHistoryTable, rows.map((row) => row.id)],
+                });
+            }
+            if (recorded.history.length > 0) {
+                await client.query({
+                    sql: `INSERT INTO ?? (status, duration, updated, test_info_id) VALUES ${recorded.history
+                        .map(() => '(?, ?, FROM_UNIXTIME(? / 1000), ?)')
+                        .join(', ')}`,
+                    values: [
+                        this.testInfoHistoryTable,
+                        ...recorded.history.flatMap((item) => [item.status, item.duration, item.updated, id]),
+                    ],
+                });
+            }
+            await client.query({
+                sql: `UPDATE ?? SET status = ?, updated = CURRENT_TIMESTAMP, report = ?
+                      WHERE run_id = UUID_TO_BIN(?) AND order_num = ?`,
+                values: [this.testsTable, recorded.report.status, JSON.stringify(recorded.report), runId, test.order],
             });
             await client.commit();
         } catch (err) {
@@ -200,5 +113,30 @@ export class MySQLAdapter extends BaseAdapter {
         } finally {
             client.release();
         }
+    }
+
+    private async lockTestInfo(client: PoolConnection, testId: string): Promise<TestInfo> {
+        const id = (await this.findTestInfoId(client, testId)) ?? (await this.insertTestInfo(client, testId));
+        const [[testInfo]] = await client.query<TestInfo[]>({
+            sql: `SELECT id, ema FROM ?? WHERE id = ? FOR UPDATE`,
+            values: [this.testInfoTable, id],
+        });
+        return testInfo;
+    }
+
+    private async findTestInfoId(client: PoolConnection, testId: string): Promise<number | undefined> {
+        const [[testInfo]] = await client.query<TestInfo[]>({
+            sql: `SELECT id FROM ?? WHERE name = ?`,
+            values: [this.testInfoTable, testId],
+        });
+        return testInfo?.id;
+    }
+
+    private async insertTestInfo(client: PoolConnection, testId: string): Promise<number> {
+        await client.query({
+            sql: `INSERT IGNORE INTO ?? (name, ema) VALUES (?, 0)`,
+            values: [this.testInfoTable, testId],
+        });
+        return (await this.findTestInfoId(client, testId))!;
     }
 }
