@@ -24,6 +24,17 @@ local function recordClaim(item)
     return item
 end`;
 
+/** Rewrites a queue list in the order the run was created in: `order` ascending, as pg and mysql hand tests out */
+const SORT_QUEUE = `
+local function sortQueue(key)
+    local items = redis.call('LRANGE', key, 0, -1)
+    local orders = {}
+    for i = 1, #items do orders[items[i]] = cjson.decode(items[i]).order end
+    table.sort(items, function(left, right) return orders[left] < orders[right] end)
+    redis.call('DEL', key)
+    for i = 1, #items do redis.call('RPUSH', key, items[i]) end
+end`;
+
 @injectable()
 export class RedisShardHandler implements ShardHandler {
     private readonly _namePrefix: string;
@@ -121,20 +132,24 @@ return nil`;
         if (status === RunStatus.Finished) {
             const queueKey = `${this._namePrefix}:${TESTS}:${runId}`;
             // Atomic Finished→RepeatRun CAS; counters are plain keys to avoid cjson (docs/decisions/0010)
-            const script = `
+            const script = `${SORT_QUEUE}
 local current = redis.call('GET', KEYS[1])
 if current ~= ARGV[1] then return 0 end
 local items = redis.call('LRANGE', KEYS[2], 0, -1)
 redis.call('DEL', KEYS[2])
 for i = 1, #items do redis.call('RPUSH', KEYS[3], items[i]) end
+sortQueue(KEYS[3])
 local totalEma = 0
 for i = 1, #items do
     local item = cjson.decode(items[i])
     totalEma = totalEma + (item.ema or 0)
 end
 local ttl = tonumber(ARGV[4])
-redis.call('SET', KEYS[4], tostring(#items), 'EX', ttl)
-redis.call('SET', KEYS[5], tostring(totalEma), 'EX', ttl)
+-- The counters still hold the tests never claimed, so the failed tests are added to them
+redis.call('INCRBY', KEYS[4], #items)
+redis.call('INCRBYFLOAT', KEYS[5], totalEma)
+redis.call('EXPIRE', KEYS[4], ttl)
+redis.call('EXPIRE', KEYS[5], ttl)
 redis.call('SET', KEYS[1], ARGV[2], 'EX', ttl)
 redis.call('SET', KEYS[6], ARGV[3], 'EX', ttl)
 return 1`;
@@ -193,8 +208,9 @@ return 1`;
                 { ...(JSON.parse(shard) as TestShard), aliveUntil: Number(heartbeats[shardId] ?? 0) },
             ]),
         );
-        const script = `
+        const script = `${SORT_QUEUE}
 local dead = {}
+local requeued = false
 for i = 1, #ARGV do dead[ARGV[i]] = true end
 local claimed = redis.call('HGETALL', KEYS[1])
 for i = 1, #claimed, 2 do
@@ -206,8 +222,10 @@ for i = 1, #claimed, 2 do
         redis.call('HDEL', KEYS[2], testId)
         redis.call('INCRBY', KEYS[4], 1)
         redis.call('INCRBYFLOAT', KEYS[5], cjson.decode(item).ema or 0)
+        requeued = true
     end
-end`;
+end
+if requeued then sortQueue(KEYS[3]) end`;
         await client.eval(script, {
             keys: [
                 this.claimedKey(runId),

@@ -39,20 +39,22 @@ export class DynamoDbAdapter extends BaseAdapter {
             runId,
             config: config,
             shards,
-            tests: tests.map((test) => {
-                const report = test[Fields.Report];
-                return {
-                    file: test[Fields.Meta].file,
-                    projects: test[Fields.Meta].projects,
-                    position: test[Fields.Meta].position,
-                    status: idToStatus(test[Fields.Order]),
-                    title: test[Fields.TestId],
-                    fails: report?.[Fields.Fails] ?? 0,
-                    lastSuccessfulRunTimestamp: report?.[Fields.LastSuccess] ?? 0,
-                    duration: report?.[Fields.Duration] ?? 0,
-                    averageDuration: report?.[Fields.EMA] ?? 0,
-                };
-            }),
+            tests: tests
+                .filter((test) => test[Fields.Report])
+                .map((test) => {
+                    const report = test[Fields.Report];
+                    return {
+                        file: test[Fields.Meta].file,
+                        projects: test[Fields.Meta].projects,
+                        position: test[Fields.Meta].position,
+                        status: idToStatus(test[Fields.Order]),
+                        title: test[Fields.TestId],
+                        fails: report?.[Fields.Fails] ?? 0,
+                        lastSuccessfulRunTimestamp: report?.[Fields.LastSuccess] || undefined,
+                        duration: report?.[Fields.Duration] ?? 0,
+                        averageDuration: report?.[Fields.EMA] ?? 0,
+                    };
+                }),
         };
     }
 

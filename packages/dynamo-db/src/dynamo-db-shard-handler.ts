@@ -53,13 +53,15 @@ export class DynamoDbShardHandler implements ShardHandler {
                     new UpdateCommand({
                         TableName: this.testsTableName,
                         Key: { [Fields.Id]: runId, [Fields.Order]: 0 },
-                        UpdateExpression: 'SET #cfg.#rc = :rc, #cfg.#rt = :rt',
+                        // The counters still hold the tests never claimed, so the requeued tests are added to them
+                        UpdateExpression:
+                            'SET #cfg.#rc = if_not_exists(#cfg.#rc, :zero) + :rc, #cfg.#rt = if_not_exists(#cfg.#rt, :zero) + :rt',
                         ExpressionAttributeNames: {
                             '#cfg': Fields.Config,
                             '#rc': 'remainingCount',
                             '#rt': 'remainingTime',
                         },
-                        ExpressionAttributeValues: { ':rc': count, ':rt': totalEma },
+                        ExpressionAttributeValues: { ':zero': 0, ':rc': count, ':rt': totalEma },
                     }),
                 );
             }
@@ -337,7 +339,8 @@ export class DynamoDbShardHandler implements ShardHandler {
             ExpressionAttributeNames: {
                 '#pk': Fields.Id,
                 '#sk': Fields.Order,
-                '#projects': Fields.Projects,
+                '#meta': Fields.Meta,
+                '#projects': 'projects',
             },
             ExpressionAttributeValues: {
                 ':pk': runId,
@@ -345,7 +348,7 @@ export class DynamoDbShardHandler implements ShardHandler {
                 ':end': start + OFFSET_STEP - 1,
                 ':projects': [project],
             },
-            FilterExpression: '#projects = :projects',
+            FilterExpression: '#meta.#projects = :projects',
             Limit: 1,
         };
 

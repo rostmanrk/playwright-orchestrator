@@ -24,6 +24,9 @@ importers:
 
   .:
     devDependencies:
+      '@commander-js/extra-typings':
+        specifier: ^13.1.0
+        version: 13.1.0(commander@13.1.0)
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.15.0)
@@ -66,6 +69,9 @@ importers:
       '@types/proper-lockfile':
         specifier: ^4.1.4
         version: 4.1.4
+      commander:
+        specifier: ^13.1.0
+        version: 13.1.0
       esbuild:
         specifier: ^0.28.1
         version: 0.28.2
@@ -78,6 +84,9 @@ importers:
       globals:
         specifier: ^17.13.0
         version: 17.14.0
+      inversify:
+        specifier: ^8.3.0
+        version: 8.3.0(reflect-metadata@0.2.2)
       playwright:
         specifier: ^1.64.1
         version: 1.65.1
@@ -87,6 +96,9 @@ importers:
       proper-lockfile:
         specifier: ^4.1.2
         version: 4.1.2
+      reflect-metadata:
+        specifier: ^0.2.2
+        version: 0.2.2
       testcontainers:
         specifier: ^12.0.0
         version: 12.2.2(bare-buffer@3.7.3)

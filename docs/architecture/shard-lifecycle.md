@@ -12,7 +12,7 @@ A shard is one `run` process. This page covers how it registers, proves it is al
 
 If a shard with the same ID already exists, it keeps its record and only `aliveUntil` is refreshed. This happens when CI retries a job with a fixed shard ID.
 
-`finishShard` sets the shard's `finished` time (the first time only) and sets the run status to finished.
+`finishShard` sets the shard's `finished` time (the first time only) and sets the run status to finished. It sets the status every time, also for a shard ID that finished before, so a CI retry that reuses the ID still lets the next shard start a repeat run.
 
 ## Heartbeat
 
@@ -50,7 +50,7 @@ When `startShard` finds the run finished, it starts a **repeat run**. Exactly on
 2. Tests claimed by a dead shard that have no result (abandoned claims).
 3. Tests that were never claimed, for example because the first run was interrupted.
 
-It also resets the remaining counters to the new queue. The run's status becomes `RepeatRun`. The reasons and the timeout trade-off: [ADR 0006](../decisions/0006-claims-and-heartbeat-dead-shard-detection.md).
+The queued tests are handed out longest EMA first, as in the first run, whatever order their results were saved in. It also resets the remaining counters to the new queue. The run's status becomes `RepeatRun`. The reasons and the timeout trade-off: [ADR 0006](../decisions/0006-claims-and-heartbeat-dead-shard-detection.md).
 
 ## Claiming batches
 

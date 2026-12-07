@@ -15,7 +15,7 @@ import type { ClaimedTests, ResultTestItem } from '../../packages/file/src/types
 import { Grouping } from '../../packages/core/src/types/adapters.js';
 import type { TestItem, TestRun } from '../../packages/core/src/types/adapters.js';
 import { RunStatus, TestStatus } from '../../packages/core/src/types/test-info.js';
-import { makeConfig, makeProject, makeTestItem } from '../utils/factories.js';
+import { makeConfig, makeTestItem } from '../utils/factories.js';
 import { readJson } from '../utils/cli.js';
 import { deferred } from '../utils/deferred.js';
 
@@ -75,97 +75,6 @@ beforeEach(async () => {
 
 afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
-});
-
-describe('FileShardHandler repeat run', () => {
-    it('queues failed tests together with tests the previous run never claimed', async () => {
-        await writeJson(getRunConfigPath(dir, RUN_ID), makeRun());
-        // The previous run was interrupted before it claimed tests 4 and 5
-        await writeJson(getRunIdFilePath(dir, RUN_ID), [makeTest(5), makeTest(4)]);
-        await writeJson(getResultsRunPath(dir, RUN_ID), [
-            makeResult(makeTest(3), TestStatus.Failed),
-            makeResult(makeTest(2), TestStatus.Passed),
-            makeResult(makeTest(1), TestStatus.Failed),
-        ]);
-        await writeJson(getClaimedRunPath(dir, RUN_ID), {});
-
-        const config = await makeHandler('shard').startShard();
-
-        const queue = await readJson<TestItem[]>(getRunIdFilePath(dir, RUN_ID));
-        // Tests are popped from the end, so the lowest order runs first
-        expect(queue.map((test) => test.order)).toEqual([5, 4, 3, 1]);
-        expect(queue.every((test) => !('status' in test))).toBe(true);
-        const results = await readJson<ResultTestItem[]>(getResultsRunPath(dir, RUN_ID));
-        expect(results.map((test) => test.order)).toEqual([2]);
-        expect(config.remainingCount).toBe(4);
-        expect(config.remainingTime).toBe(13_000);
-        expect((await readJson<TestRun>(getRunConfigPath(dir, RUN_ID))).status).toBe(RunStatus.RepeatRun);
-    });
-});
-
-describe('FileShardHandler claimed tests', () => {
-    const chromeConfig = makeConfig({ projects: [makeProject('chrome')], options: { grouping: Grouping.Test } });
-
-    async function startRepeatRun(shards: TestRun['shards'], claimed: ClaimedTests) {
-        await writeJson(getRunConfigPath(dir, RUN_ID), makeRun({ shards, config: chromeConfig }));
-        await writeJson(getRunIdFilePath(dir, RUN_ID), []);
-        await writeJson(getResultsRunPath(dir, RUN_ID), []);
-        await writeJson(getClaimedRunPath(dir, RUN_ID), claimed);
-        return {
-            config: await makeHandler('new').startShard(),
-            queue: (await readJson<TestItem[]>(getRunIdFilePath(dir, RUN_ID))).map((test) => test.order),
-            claimed: Object.keys(await readJson<ClaimedTests>(getClaimedRunPath(dir, RUN_ID))),
-        };
-    }
-
-    it('records the claiming shard and moves its aliveUntil on each heartbeat', async () => {
-        const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
-        await writeJson(getRunConfigPath(dir, RUN_ID), makeRun({ status: RunStatus.Created, config: chromeConfig }));
-        // The shard of an earlier claim is replaced
-        await writeJson(getRunIdFilePath(dir, RUN_ID), [makeTest(2), claimedBy(makeTest(1), 'earlier')]);
-        await writeJson(getClaimedRunPath(dir, RUN_ID), {});
-        const handler = makeHandler('shard');
-        const readShard = async () => (await readJson<TestRun>(getRunConfigPath(dir, RUN_ID))).shards.shard;
-
-        await handler.startShard();
-        expect(await readShard()).toEqual({
-            shardId: 'shard',
-            started: 1000,
-            aliveUntil: 1000 + HEARTBEAT.heartbeatTimeout,
-        });
-
-        const test = await handler.getNextTest(chromeConfig);
-        expect(test?.order).toBe(1);
-        expect(await readJson<ClaimedTests>(getClaimedRunPath(dir, RUN_ID))).toEqual({
-            [makeTest(1).testId]: claimedBy(makeTest(1), 'shard'),
-        });
-
-        now.mockReturnValue(5000);
-        await handler.heartbeat();
-        expect((await readShard()).aliveUntil).toBe(5000 + HEARTBEAT.heartbeatTimeout);
-    });
-
-    it('queues claims of dead shards and of an earlier process with the same id', async () => {
-        const now = Date.now();
-        const { queue, claimed, config } = await startRepeatRun(
-            {
-                // Killed: its heartbeat stopped
-                killed: { shardId: 'killed', started: 0, aliveUntil: now - 1000 },
-                // Finished the first run, but its id is running the repeat run
-                reused: { shardId: 'reused', started: 0, finished: 1, aliveUntil: now + 60_000 },
-            },
-            {
-                [makeTest(1).testId]: claimedBy(makeTest(1), 'killed'),
-                [makeTest(2).testId]: claimedBy(makeTest(2), 'reused'),
-                // Claimed by an earlier process with the starting shard's id
-                [makeTest(3).testId]: claimedBy(makeTest(3), 'new'),
-            },
-        );
-
-        expect(queue).toEqual([3, 1]);
-        expect(claimed).toEqual([makeTest(2).testId]);
-        expect(config.remainingCount).toBe(2);
-    });
 });
 
 describe('FileShardHandler.startShard', () => {

@@ -169,8 +169,10 @@ export class PgShardHandler implements ShardHandler {
             `UPDATE ${this.configTable}
             SET status = $2,
             updated = NOW(),
-            shards = jsonb_set(shards, $3, to_jsonb((EXTRACT(EPOCH FROM NOW()) * 1000)::bigint))
-            WHERE id = $1 AND shards #>> $3::text[] IS NULL;`,
+            shards = CASE WHEN shards #>> $3::text[] IS NULL
+                THEN jsonb_set(shards, $3, to_jsonb((EXTRACT(EPOCH FROM NOW()) * 1000)::bigint))
+                ELSE shards END
+            WHERE id = $1;`,
             [runId, RunStatus.Finished, `{${shardId},finished}`],
         );
     }
