@@ -75,7 +75,7 @@ export class MySQLAdapter extends BaseAdapter {
         if (!config) throw new Error(`Run ${runId} not found`);
         const [tests] = await this.pool.query<Test[]>({
             sql: `SELECT * FROM ??
-            WHERE run_id = UUID_TO_BIN(?)`,
+            WHERE run_id = UUID_TO_BIN(?) AND report IS NOT NULL`,
             values: [this.testsTable, runId],
         });
 
@@ -93,7 +93,7 @@ export class MySQLAdapter extends BaseAdapter {
                     projects,
                     status: report?.status ?? TestStatus.Ready,
                     title: report?.title ?? '',
-                    lastSuccessfulRunTimestamp: report?.lastSuccessfulRun,
+                    lastSuccessfulRunTimestamp: report?.lastSuccessfulRun ?? undefined,
                 };
             }),
         };

@@ -25,10 +25,6 @@ defineStorageSuite(
             'claim-by-project',
             // the repeat run counts only failed tests, not tests never claimed
             'repeat-run-requeue',
-            // getReportData returns tests without a result
-            'report-rows',
-            // lastSuccessfulRunTimestamp is 0
-            'report-never-passed',
         ],
     },
 );

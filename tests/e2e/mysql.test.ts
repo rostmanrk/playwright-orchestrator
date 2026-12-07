@@ -16,10 +16,6 @@ defineStorageSuite(
         knownFailures: [
             // history is trimmed by `updated`, which has one-second precision, so saves in the same second tie
             'history-window',
-            // getReportData returns tests without a result
-            'report-rows',
-            // lastSuccessfulRunTimestamp is null
-            'report-never-passed',
         ],
     },
 );

@@ -38,7 +38,7 @@ export class PostgreSQLAdapter extends BaseAdapter {
         const { config, shards } = row ?? {};
         if (!config) throw new Error(`Run ${runId} not found`);
         const { rows } = await this.pool.query({
-            text: `SELECT * FROM ${this.testsTable} WHERE run_id = $1`,
+            text: `SELECT * FROM ${this.testsTable} WHERE run_id = $1 AND report IS NOT NULL`,
             values: [runId],
         });
         return {
