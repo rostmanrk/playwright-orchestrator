@@ -154,7 +154,7 @@ export class FileShardHandler implements ShardHandler {
         });
     }
 
-    async getRemainingCounters(_config: TestRunConfig): Promise<{ remainingCount: number; remainingTime: number }> {
+    async getRemainingCounters(): Promise<{ remainingCount: number; remainingTime: number }> {
         const configFile = getRunConfigPath(this.dir, this.runContext.runId);
         return withLock(configFile, async () => {
             const testRun = JSON.parse(await readFile(configFile, 'utf-8')) as TestRun;

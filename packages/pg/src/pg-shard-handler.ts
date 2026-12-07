@@ -177,7 +177,7 @@ export class PgShardHandler implements ShardHandler {
         );
     }
 
-    async getRemainingCounters(_config: TestRunConfig): Promise<{ remainingCount: number; remainingTime: number }> {
+    async getRemainingCounters(): Promise<{ remainingCount: number; remainingTime: number }> {
         const { runId } = this.runContext;
         const result = await this.pool.query({
             text: `SELECT config->>'remainingCount' AS remaining_count, config->>'remainingTime' AS remaining_time FROM ${this.configTable} WHERE id = $1`,

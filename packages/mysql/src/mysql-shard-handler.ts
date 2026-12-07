@@ -216,7 +216,7 @@ export class MySQLShardHandler implements ShardHandler {
         );
     }
 
-    async getRemainingCounters(_config: TestRunConfig): Promise<{ remainingCount: number; remainingTime: number }> {
+    async getRemainingCounters(): Promise<{ remainingCount: number; remainingTime: number }> {
         const { runId } = this.runContext;
         const [rows] = await this.pool.query<Run[]>({
             sql: `SELECT config FROM ?? WHERE id = UUID_TO_BIN(?)`,

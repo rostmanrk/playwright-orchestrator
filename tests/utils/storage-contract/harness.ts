@@ -153,7 +153,7 @@ export function createHarness(getStorageOptions: () => string[]) {
                 for (let test = await shard.claim(); test; test = await shard.claim()) tests.push(test);
                 return tests;
             },
-            counters: () => shardHandler.getRemainingCounters(config!),
+            counters: () => shardHandler.getRemainingCounters(),
             save(test: TestItem, status: TestStatus, duration: number) {
                 const item = { status, duration, updated: Date.now() };
                 return adapter.recordTestResult(runId, test, (testHistory) =>

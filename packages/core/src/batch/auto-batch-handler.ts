@@ -9,7 +9,7 @@ export class AutoBatchHandler extends BaseBatchHandler implements BatchHandler {
     async getNextBatch(config: TestRunConfig): Promise<TestItem[] | undefined> {
         const batch: TestItem[] = [];
         let accumulated = 0;
-        const counters = await this.getCounters(config);
+        const counters = await this.getCounters();
 
         while (true) {
             if (batch.length > 0) {

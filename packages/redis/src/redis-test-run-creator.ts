@@ -58,13 +58,11 @@ export class RedisTestRunCreator extends BaseTestRunCreator {
         const client = await this.connection.getClient();
         const baseTestRunKey = `${this._namePrefix}:${TEST_RUN}:${runId}`;
         const setOptions: SetOptions = { EX: this.ttl };
-        const remainingCount = tests.length;
-        const remainingTime = tests.reduce((sum, t) => sum + t.ema, 0);
-        testRun.config.remainingCount = 0;
-        testRun.config.remainingTime = 0;
+        const { remainingCount = 0, remainingTime = 0 } = testRun.config;
+        const config = { ...testRun.config, remainingCount: 0, remainingTime: 0 };
         const pipeline = client
             .multi()
-            .set(`${baseTestRunKey}:config`, JSON.stringify(testRun.config), setOptions)
+            .set(`${baseTestRunKey}:config`, JSON.stringify(config), setOptions)
             .set(`${baseTestRunKey}:status`, RunStatus.Created, setOptions)
             .set(`${baseTestRunKey}:updated`, testRun.updated, setOptions)
             .set(`${baseTestRunKey}:remainingCount`, remainingCount, setOptions)
