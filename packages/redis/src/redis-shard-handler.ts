@@ -24,13 +24,13 @@ local function recordClaim(item)
     return item
 end`;
 
-/** Rewrites a queue list longest EMA first, the order the run was created in */
+/** Rewrites a queue list in the order the run was created in: `order` ascending, as pg and mysql hand tests out */
 const SORT_QUEUE = `
 local function sortQueue(key)
     local items = redis.call('LRANGE', key, 0, -1)
-    local emas = {}
-    for i = 1, #items do emas[items[i]] = cjson.decode(items[i]).ema or 0 end
-    table.sort(items, function(left, right) return emas[left] > emas[right] end)
+    local orders = {}
+    for i = 1, #items do orders[items[i]] = cjson.decode(items[i]).order end
+    table.sort(items, function(left, right) return orders[left] < orders[right] end)
     redis.call('DEL', key)
     for i = 1, #items do redis.call('RPUSH', key, items[i]) end
 end`;
