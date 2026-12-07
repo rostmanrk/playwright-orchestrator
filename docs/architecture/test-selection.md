@@ -16,7 +16,7 @@ A batch is a list of `TestItem`s. The runner has to make Playwright run exactly 
 
 With `--grouping project` every ID gets the prefix `[{project}] `. With the default `--grouping test` there is no prefix and one ID covers all projects of the test.
 
-The same function is used in three places, and they must agree: `create` ([BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts)), the Playwright reporter ([test-result-reporter.ts](../../packages/core/src/playwright-tools/test-result-reporter.ts)), and the event handler, which also registers each child of a serial group under the ID that child would have so that its events map back to the group ([test-event-handler.ts](../../packages/core/src/runner/test-event-handler.ts)).
+The same function is used by `create` ([BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts)) and by the Playwright reporter ([test-result-reporter.ts](../../packages/core/src/playwright-tools/test-result-reporter.ts)), and they must agree. Both find the entry a test is stored as with [test-identity.ts](../../packages/core/src/playwright-tools/test-identity.ts): the outermost serial suite around the test, or the test itself. So every test of a serial group reports the group's ID, and the event handler maps events by stored IDs only. Children are not identified by their titles, which can repeat inside a group or match a test elsewhere in the file.
 
 IDs must be unique within a run. `create` fails with an error naming both tests if two tests share an ID.
 

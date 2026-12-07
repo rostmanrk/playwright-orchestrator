@@ -1,13 +1,11 @@
 import { inject, injectable } from 'inversify';
 import type { TestItem, TestRunConfig, TestRunContext } from '../types/adapters.js';
-import { Grouping } from '../types/adapters.js';
 import { TestInfoResult, TestReportEvent } from '../types/reporter.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
 import type { Adapter } from '../adapters/adapter.js';
 import { recordResult } from '../adapters/result-recording.js';
 import { SYMBOLS } from '../symbols.js';
 import { Project, TestStatus } from '../types/test-info.js';
-import { getTestId } from '../helpers/get-test-id.js';
 
 type HandlerResult = {
     onData: (data: any, isError: boolean) => void;
@@ -94,16 +92,13 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
         return { onData, onExit, batchResolver: this.batchResolver };
     }
 
-    private extractChildData(event: TestReportEvent) {
+    private extractChildData(event: TestReportEvent, test: TestItem) {
         const {
-            test: { testId, title, repeatEachIndex },
+            test: { titlePath, repeatEachIndex },
             result: { retry },
             project,
         } = event;
-        let childId = this.config.options.grouping === Grouping.Test ? `[${project}] ${testId}` : testId;
-        if (!childId.endsWith(title)) {
-            childId += ` > ${title}`;
-        }
+        let childId = `[${project}] ${test.meta.file} > ${titlePath.join(' > ')}`;
         const projectConfig = this.projects.get(project);
         if ((projectConfig?.repeatEach ?? 1) > 1) {
             childId += ` (${repeatEachIndex + 1}/${projectConfig?.repeatEach})`;
@@ -124,7 +119,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
             this.reporter.error(`Test with id ${eventTestId} not found.`);
             return;
         }
-        const { childId, displayName } = this.extractChildData(event);
+        const { childId, displayName } = this.extractChildData(event, test);
         if (!this.testResolvers.has(test.testId)) {
             this.reporter.addGroup(this.batchName, test, this.createTestPromise(test.testId));
         }
@@ -145,7 +140,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
         } = event;
         const test = this.testMapping.get(eventTestId);
         if (!test) return;
-        const { childId } = this.extractChildData(event);
+        const { childId } = this.extractChildData(event, test);
 
         if (ok || retries === retry) {
             const childResolver = this.childResolvers.get(childId);
@@ -209,26 +204,6 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
         }
         for (const test of tests) {
             this.testMapping.set(test.testId, test);
-            for (const child of test.meta.children ?? []) {
-                const baseTestIdParams = {
-                    file: test.meta.file,
-                    title: child,
-                    annotations: test.meta.annotations,
-                };
-                if (config.options.grouping === Grouping.Test) {
-                    this.testMapping.set(getTestId(baseTestIdParams), test);
-                } else {
-                    for (const project of test.meta.projects) {
-                        this.testMapping.set(
-                            getTestId({
-                                ...baseTestIdParams,
-                                project,
-                            }),
-                            test,
-                        );
-                    }
-                }
-            }
             for (const project of test.meta.projects) {
                 const value = this.expectedRunCounts.get(test.testId) ?? 0;
                 this.expectedRunCounts.set(

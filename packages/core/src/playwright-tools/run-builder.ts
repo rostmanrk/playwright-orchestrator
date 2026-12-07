@@ -1,14 +1,7 @@
 import type { FullConfig, Suite, TestCase } from '@playwright/test/reporter';
 import type { TestConfig, ReporterTestRun, ReporterTestRunInfo } from '../types/test-info.js';
 import path from 'node:path';
-
-interface SuiteInternal extends Suite {
-    _parallelMode?: 'none' | 'default' | 'serial' | 'parallel';
-}
-
-function isSuiteSerial(suite: Suite): boolean {
-    return (suite as SuiteInternal)._parallelMode === 'serial';
-}
+import { getEntryAnnotations, getTitlePath, isSuiteSerial } from './test-identity.js';
 
 function getEntryTimeout(entry: TestCase | Suite): number {
     if (entry.type === 'test') return entry.timeout;
@@ -64,8 +57,8 @@ export class RunBuilder {
                 positionMap[entry.title] = {
                     timeout: getEntryTimeout(entry),
                     projects: [project],
-                    annotations: this.getAnnotations(entry),
-                    titlePath: this.getTitlePath(entry),
+                    annotations: getEntryAnnotations(entry),
+                    titlePath: getTitlePath(entry),
                 };
             }
             return true;
@@ -81,25 +74,15 @@ export class RunBuilder {
                 positionMap[entry.title] = {
                     timeout: getEntryTimeout(entry),
                     projects: [project],
-                    annotations: this.getAnnotations(entry),
+                    annotations: getEntryAnnotations(entry),
                     children: entry.allTests().map((test) => test.title),
-                    titlePath: this.getTitlePath(entry),
+                    titlePath: getTitlePath(entry),
                 };
             }
             return true;
         }
 
         return false;
-    }
-
-    private getTitlePath(entry: TestCase | Suite) {
-        // Drop the root, project and file segments
-        return entry.titlePath().slice(3);
-    }
-
-    private getAnnotations(entry: TestCase | Suite) {
-        const annotations = entry.type === 'test' ? entry.annotations : entry.allTests()[0]?.annotations;
-        return annotations?.map(({ type, description }) => ({ type, description }));
     }
 
     private getPositionMap(file: string, position: string) {

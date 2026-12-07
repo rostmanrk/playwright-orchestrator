@@ -23,6 +23,8 @@ interface EventOptions {
     testId: string;
     /** Defaults to `testId` */
     title?: string;
+    /** Defaults to `[title]` */
+    titlePath?: string[];
     repeatEachIndex?: number;
     retry?: number;
     retries?: number;
@@ -36,6 +38,7 @@ interface EventOptions {
 function makeEvent({
     testId,
     title = testId,
+    titlePath = [title],
     repeatEachIndex = 0,
     retry = 0,
     retries = 0,
@@ -50,6 +53,7 @@ function makeEvent({
         test: {
             testId,
             title,
+            titlePath,
             repeatEachIndex,
             retries,
             ok,
@@ -185,8 +189,6 @@ describe('PlaywrightTestEventHandler — status', () => {
     function makeSerialGroup() {
         return makeTestItem('#serial', { meta: { children: ['first', 'second'] } });
     }
-    const firstId = '[chrome] tests/foo.spec.ts > first';
-    const secondId = '[chrome] tests/foo.spec.ts > second';
 
     it('fails a test that failed in one project even if another project reported last and passed', async () => {
         const { handler, adapter, reporter } = makeHandler();
@@ -208,8 +210,8 @@ describe('PlaywrightTestEventHandler — status', () => {
         const { onData, onExit } = handler.init([test], makeHandlerConfig(), 'Batch 1');
 
         // Playwright reports the tests skipped after a serial failure with ok() === true
-        report(onData, { testId: firstId, title: 'first', ok: false });
-        report(onData, { testId: secondId, title: 'second', ok: true, status: 'skipped' });
+        report(onData, { testId: '#serial', title: 'first', ok: false });
+        report(onData, { testId: '#serial', title: 'second', ok: true, status: 'skipped' });
         await onExit(1);
 
         expect(savedResult(adapter).report.status).toBe(TestStatus.Failed);
@@ -221,11 +223,11 @@ describe('PlaywrightTestEventHandler — status', () => {
         const test = makeSerialGroup();
         const { onData, onExit } = handler.init([test], makeHandlerConfig(), 'Batch 1');
 
-        report(onData, { testId: firstId, title: 'first', retries: 1, ok: false });
-        report(onData, { testId: secondId, title: 'second', retries: 1, ok: true, status: 'skipped' });
+        report(onData, { testId: '#serial', title: 'first', retries: 1, ok: false });
+        report(onData, { testId: '#serial', title: 'second', retries: 1, ok: true, status: 'skipped' });
         expect(adapter.recordTestResult).not.toHaveBeenCalled();
-        report(onData, { testId: firstId, title: 'first', retry: 1, retries: 1, ok: true });
-        report(onData, { testId: secondId, title: 'second', retry: 1, retries: 1, ok: true });
+        report(onData, { testId: '#serial', title: 'first', retry: 1, retries: 1, ok: true });
+        report(onData, { testId: '#serial', title: 'second', retry: 1, retries: 1, ok: true });
         await onExit(0);
 
         expect(adapter.recordTestResult).toHaveBeenCalledTimes(1);
@@ -243,5 +245,45 @@ describe('PlaywrightTestEventHandler — status', () => {
         await onExit(0);
 
         expect(savedResult(adapter).report.status).toBe(TestStatus.Passed);
+    });
+});
+
+describe('PlaywrightTestEventHandler — serial children with the same title', () => {
+    const flowId = '[chrome] tests/foo.spec.ts > flow';
+    const stepId = '[chrome] tests/foo.spec.ts > step';
+
+    it('passes a serial group whose two children with the same title both passed', async () => {
+        const { handler, adapter } = makeHandler();
+        // A serial describe with two nested describes, each with a test called "step"
+        const test = makeTestItem(flowId, { meta: { children: ['step', 'step'] } });
+        const { onData, onExit } = handler.init([test], makeHandlerConfig(), 'Batch 1');
+
+        report(onData, { testId: flowId, title: 'step', titlePath: ['flow', 'login', 'step'], ok: true });
+        report(onData, { testId: flowId, title: 'step', titlePath: ['flow', 'logout', 'step'], ok: true });
+        const allReported = await onExit(0);
+
+        expect(allReported).toBe(true);
+        expect(savedResult(adapter).report.status).toBe(TestStatus.Passed);
+    });
+
+    it('keeps the result of a test apart from a serial child with the same title in the same file', async () => {
+        const { handler, adapter } = makeHandler();
+        const group = makeTestItem(flowId, { meta: { children: ['step'] } });
+        const single = makeTestItem(stepId);
+        const { onData, onExit } = handler.init([group, single], makeHandlerConfig(), 'Batch 1');
+
+        report(onData, { testId: flowId, title: 'step', titlePath: ['flow', 'step'], ok: true });
+        report(onData, { testId: stepId, title: 'step', titlePath: ['step'], ok: false });
+        await onExit(1);
+
+        const statuses = Object.fromEntries(
+            vi
+                .mocked(adapter.recordTestResult)
+                .mock.calls.map(([, saved, record]) => [saved.testId, record(EMPTY_TEST_HISTORY).report.status]),
+        );
+        expect(statuses).toEqual({
+            [group.testId]: TestStatus.Passed,
+            [single.testId]: TestStatus.Failed,
+        });
     });
 });
