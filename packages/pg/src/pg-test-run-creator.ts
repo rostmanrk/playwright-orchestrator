@@ -5,6 +5,7 @@ import type { CreateArgs } from './create-args.js';
 import { PgPool } from './pg-pool.js';
 import pg from 'pg';
 import { PG_CONFIG, PG_POOL } from './symbols.js';
+import { insertMissingTestInfos } from './test-info-inserts.js';
 
 @injectable()
 @injectFromBase({ extendProperties: true, extendConstructorArguments: false })
@@ -25,38 +26,19 @@ export class PgTestRunCreator extends BaseTestRunCreator {
     }
 
     async loadTestInfos(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
+        const names = tests.map((t) => t.testId);
+        await insertMissingTestInfos(this.pool, this.testInfoTable, names);
         const results = await this.pool.query({
             text: `
-            WITH test_names AS (
-                SELECT UNNEST($1::TEXT[]) AS name
-            ),
-            existing_tests AS (
-                SELECT id, name, ema, created FROM ${this.testInfoTable}
-                WHERE name IN (SELECT name FROM test_names)
-            ),
-            inserted_tests AS (
-                INSERT INTO ${this.testInfoTable} (name)
-                SELECT name FROM test_names
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM ${this.testInfoTable} WHERE name = test_names.name
-                )
-                RETURNING id, name, ema, created
-            ),
-            combined_tests AS (
-                SELECT * FROM existing_tests
-                UNION ALL
-                SELECT * FROM inserted_tests
-            )
             SELECT
-                t.id,
                 t.name,
                 t.ema,
-                t.created,
                 COUNT(CASE WHEN h.status = ${TestStatus.Failed} THEN 1 END) as fails
-            FROM combined_tests t
+            FROM ${this.testInfoTable} t
             LEFT JOIN ${this.testInfoHistoryTable} h ON h.test_info_id = t.id
-            GROUP BY t.id, t.name, t.ema, t.created`,
-            values: [tests.map((t) => t.testId)],
+            WHERE t.name = ANY($1::TEXT[])
+            GROUP BY t.id, t.name, t.ema`,
+            values: [names],
         });
         const testInfo = new Map<string, TestSortItem>();
         for (const { name, ema, fails } of results.rows) {
