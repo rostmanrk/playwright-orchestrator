@@ -99,7 +99,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
             project,
         } = event;
         // An array, since titles may contain the ' > ' used to join them for display
-        const childId = JSON.stringify([project, repeatEachIndex, ...titlePath]);
+        const childId = JSON.stringify([test.testId, project, repeatEachIndex, ...titlePath]);
         let displayName = `[${project}] ${test.meta.file} > ${titlePath.join(' > ')}`;
         const repeatEach = this.projects.get(project)?.repeatEach ?? 1;
         if (repeatEach > 1) {

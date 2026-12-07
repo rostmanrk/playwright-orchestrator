@@ -32,7 +32,7 @@ export interface TestInfoResult extends BaseTestResult {
     repeatEachIndex: number;
     status: TestResult['status'];
     project: string;
-    /** Identifies the run of a single Playwright test within a group: project, file, title path and repeat. */
+    /** Identifies the run of a single Playwright test within the batch: entry test ID, project, repeat and title path. */
     childId: string;
 }
 

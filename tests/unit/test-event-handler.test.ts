@@ -279,6 +279,18 @@ describe('PlaywrightTestEventHandler — serial children with the same title', (
         expect(savedResult(adapter).report.status).toBe(TestStatus.Passed);
     });
 
+    it('shows a child for each of two tests with the same title in different files', () => {
+        const { handler, addTestSpy } = makeHandler();
+        const first = makeTestItem('a.spec.ts > step', { meta: { file: 'a.spec.ts' } });
+        const second = makeTestItem('b.spec.ts > step', { meta: { file: 'b.spec.ts' } });
+        const { onData } = handler.init([first, second], makeHandlerConfig(), 'Batch 1');
+
+        report(onData, { testId: first.testId, title: 'step', titlePath: ['step'] });
+        report(onData, { testId: second.testId, title: 'step', titlePath: ['step'] });
+
+        expect(addTestSpy.mock.calls.map(([test]) => test.testId)).toEqual([first.testId, second.testId]);
+    });
+
     it('keeps the result of a test apart from a serial child with the same title in the same file', async () => {
         const { handler, adapter } = makeHandler();
         const group = makeTestItem(flowId, { meta: { children: ['step'] } });
