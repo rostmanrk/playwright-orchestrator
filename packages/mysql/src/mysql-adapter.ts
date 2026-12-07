@@ -12,6 +12,7 @@ import type { CreateArgs } from './create-args.js';
 import { MySQLPool } from './mysql-pool.js';
 import { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { MYSQL_CONFIG, MYSQL_POOL } from './symbols.js';
+import { withDeadlockRetry } from './deadlock-retry.js';
 
 interface ReportRow extends RowDataPacket {
     report: TestReport;
@@ -65,6 +66,10 @@ export class MySQLAdapter implements Adapter {
     }
 
     async recordTestResult(runId: string, test: TestItem, record: RecordResult): Promise<void> {
+        await withDeadlockRetry(() => this.recordInTransaction(runId, test, record));
+    }
+
+    private async recordInTransaction(runId: string, test: TestItem, record: RecordResult): Promise<void> {
         const client = await this.pool.getConnection();
         try {
             await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');

@@ -45,14 +45,15 @@ export function defineResultsContract({ defineTests, createRun, openShard }: Har
             expect(second.row?.lastSuccessfulRunTimestamp).toBeLessThanOrEqual(first.savedTo + TIMESTAMP_PRECISION);
         });
 
-        it('keeps both results when two runs save the same test at once', async () => {
+        it('keeps both results when two runs create and save the same new test at once', async () => {
             const { runInfo } = defineTests([{ title: 'a', timeout: 1000 }]);
-            const shards = [];
-            for (const shardId of ['one', 'two']) {
-                const shard = await openShard(await createRun(runInfo), shardId);
-                await shard.start();
-                shards.push({ shard, test: (await shard.claim())! });
-            }
+            const shards = await Promise.all(
+                ['one', 'two'].map(async (shardId) => {
+                    const shard = await openShard(await createRun(runInfo), shardId);
+                    await shard.start();
+                    return { shard, test: (await shard.claim())! };
+                }),
+            );
 
             await Promise.all(shards.map(({ shard, test }) => shard.save(test, TestStatus.Failed, 100)));
             const [{ row }] = await runRepeatedly([[TestStatus.Passed, 100]], 10, runInfo);
