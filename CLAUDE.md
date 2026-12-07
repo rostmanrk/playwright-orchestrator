@@ -60,6 +60,7 @@ npx vitest run tests/e2e/pg.test.ts --maxWorkers=1; kill $SERVER_PID
 
 - ESM throughout: relative imports use `.js` extensions. `playwright-tools/annotations.cts` is CommonJS on purpose (it is imported by user test files as `@playwright-orchestrator/core/annotations`); keep it `.cts`.
 - Commits follow Conventional Commits with an optional adapter scope, e.g. `fix(redis): …`.
+- Comments are rare and short: write one only for what the name and types cannot say, such as an interface contract or a non-obvious constraint. Rationale, design and decisions go in `docs/architecture/` or an ADR, linked from the comment if needed.
 
 ## Architecture and decisions
 
@@ -72,7 +73,7 @@ Design docs live in `docs/` (index: `docs/README.md`). Read the page for the are
 - `docs/architecture/test-status.md`: how pass/fail is decided
 - `docs/architecture/adapters.md`: adapter contract, per-backend storage, adding an adapter
 
-`docs/decisions/` holds ADRs. A change to a documented decision updates or supersedes its ADR in the same PR. Code comments explain only what the code cannot; rationale goes in the ADR.
+`docs/decisions/` holds ADRs. A change to a documented decision updates or supersedes its ADR in the same PR.
 
 ## Agent skills
 
