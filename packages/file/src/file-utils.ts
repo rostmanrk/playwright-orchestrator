@@ -53,6 +53,21 @@ async function syncDirectory(directory: string): Promise<void> {
     }
 }
 
+/** Creates the file with `data` unless it exists; safe when several processes race to create it */
+export async function createFileIfMissing(file: string, data: string): Promise<void> {
+    try {
+        const handle = await open(file, 'wx');
+        try {
+            await handle.writeFile(data, 'utf-8');
+            await handle.sync();
+        } finally {
+            await handle.close();
+        }
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+}
+
 /** Reads the claimed tests. A run created before claims were recorded has no claimed file, so it has none. */
 export async function readClaimedTests(file: string): Promise<ClaimedTests> {
     try {
