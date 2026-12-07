@@ -98,12 +98,13 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
             result: { retry },
             project,
         } = event;
-        let childId = `[${project}] ${test.meta.file} > ${titlePath.join(' > ')}`;
-        const projectConfig = this.projects.get(project);
-        if ((projectConfig?.repeatEach ?? 1) > 1) {
-            childId += ` (${repeatEachIndex + 1}/${projectConfig?.repeatEach})`;
+        // An array, since titles may contain the ' > ' used to join them for display
+        const childId = JSON.stringify([project, repeatEachIndex, ...titlePath]);
+        let displayName = `[${project}] ${test.meta.file} > ${titlePath.join(' > ')}`;
+        const repeatEach = this.projects.get(project)?.repeatEach ?? 1;
+        if (repeatEach > 1) {
+            displayName += ` (${repeatEachIndex + 1}/${repeatEach})`;
         }
-        let displayName = childId;
         if (retry > 0) {
             displayName += ` (retry: ${retry})`;
         }

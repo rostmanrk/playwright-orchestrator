@@ -266,6 +266,19 @@ describe('PlaywrightTestEventHandler — serial children with the same title', (
         expect(savedResult(adapter).report.status).toBe(TestStatus.Passed);
     });
 
+    it('passes a serial group whose children have title paths that join to the same text', async () => {
+        const { handler, adapter } = makeHandler();
+        const test = makeTestItem(flowId, { meta: { children: ['c', 'b > c'] } });
+        const { onData, onExit } = handler.init([test], makeHandlerConfig(), 'Batch 1');
+
+        report(onData, { testId: flowId, title: 'c', titlePath: ['flow', 'a > b', 'c'], ok: true });
+        report(onData, { testId: flowId, title: 'b > c', titlePath: ['flow', 'a', 'b > c'], ok: true });
+        const allReported = await onExit(0);
+
+        expect(allReported).toBe(true);
+        expect(savedResult(adapter).report.status).toBe(TestStatus.Passed);
+    });
+
     it('keeps the result of a test apart from a serial child with the same title in the same file', async () => {
         const { handler, adapter } = makeHandler();
         const group = makeTestItem(flowId, { meta: { children: ['step'] } });
