@@ -125,7 +125,7 @@ export class MySQLAdapter extends BaseAdapter {
                     SELECT h2.id FROM ?? h2
                     JOIN ?? t2 ON t2.id = h2.test_info_id
                     WHERE t2.name = ?
-                    ORDER BY h2.updated DESC
+                    ORDER BY h2.updated DESC, h2.id DESC
                     LIMIT ?
                 ) AS keep_rows
             );
@@ -156,7 +156,7 @@ export class MySQLAdapter extends BaseAdapter {
             const [history] = await client.query<HistoryRow[]>({
                 sql: `SELECT h.status, h.duration, UNIX_TIMESTAMP(h.updated) * 1000 AS updated
                   FROM ?? h JOIN ?? t ON t.id = h.test_info_id
-                  WHERE t.name = ? ORDER BY h.updated`,
+                  WHERE t.name = ? ORDER BY h.updated, h.id`,
                 values: [this.testInfoHistoryTable, this.testInfoTable, test.testId],
             });
             const historyItems = history.map((h) => ({
