@@ -145,8 +145,11 @@ for i = 1, #items do
     totalEma = totalEma + (item.ema or 0)
 end
 local ttl = tonumber(ARGV[4])
-redis.call('SET', KEYS[4], tostring(#items), 'EX', ttl)
-redis.call('SET', KEYS[5], tostring(totalEma), 'EX', ttl)
+-- The counters still hold the tests never claimed, so the failed tests are added to them
+redis.call('INCRBY', KEYS[4], #items)
+redis.call('INCRBYFLOAT', KEYS[5], totalEma)
+redis.call('EXPIRE', KEYS[4], ttl)
+redis.call('EXPIRE', KEYS[5], ttl)
 redis.call('SET', KEYS[1], ARGV[2], 'EX', ttl)
 redis.call('SET', KEYS[6], ARGV[3], 'EX', ttl)
 return 1`;
