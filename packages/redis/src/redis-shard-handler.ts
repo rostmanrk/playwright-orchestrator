@@ -292,7 +292,7 @@ if requeued then sortQueue(KEYS[3]) end`;
         return JSON.parse(config);
     }
 
-    async getRemainingCounters(_config: TestRunConfig): Promise<{ remainingCount: number; remainingTime: number }> {
+    async getRemainingCounters(): Promise<{ remainingCount: number; remainingTime: number }> {
         const { runId } = this.runContext;
         const client = await this.connection.getClient();
         const key = `${this._namePrefix}:${TEST_RUN}:${runId}`;

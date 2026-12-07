@@ -13,5 +13,5 @@ export interface ShardHandler {
     getNextTestByProject(project: string): Promise<TestItem | undefined>;
     /** Moves the current shard's `aliveUntil` forward, so its claimed tests are not queued again while it runs */
     heartbeat(): Promise<void>;
-    getRemainingCounters(config: TestRunConfig): Promise<{ remainingCount: number; remainingTime: number }>;
+    getRemainingCounters(): Promise<{ remainingCount: number; remainingTime: number }>;
 }

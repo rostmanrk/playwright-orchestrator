@@ -157,7 +157,7 @@ export class MongoShardHandler implements ShardHandler {
         };
     }
 
-    async getRemainingCounters(_config: TestRunConfig): Promise<{ remainingCount: number; remainingTime: number }> {
+    async getRemainingCounters(): Promise<{ remainingCount: number; remainingTime: number }> {
         const run = await this.runs.findOne(
             { _id: generateRunId(this.runContext.runId) },
             { projection: { 'config.remainingCount': 1, 'config.remainingTime': 1 } },

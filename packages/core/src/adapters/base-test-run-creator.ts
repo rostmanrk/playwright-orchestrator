@@ -47,7 +47,14 @@ export abstract class BaseTestRunCreator implements TestRunCreator {
             status: RunStatus.Created,
             updated: Date.now(),
             shards: {},
-            config: { ...reporterTestRun.config, options, args: this.cleanArgs(args), version: cliVersion },
+            config: {
+                ...reporterTestRun.config,
+                options,
+                args: this.cleanArgs(args),
+                version: cliVersion,
+                remainingCount: tests.length,
+                remainingTime: tests.reduce((sum, test) => sum + test.ema, 0),
+            },
         };
         await this.saveRunData(runId, config, tests);
     }
