@@ -30,14 +30,15 @@ export class PgTestRunCreator extends BaseTestRunCreator {
         await insertMissingTestInfos(this.pool, this.testInfoTable, names);
         const results = await this.pool.query({
             text: `
-            SELECT
+            SELECT DISTINCT ON (t.name)
                 t.name,
                 t.ema,
                 COUNT(CASE WHEN h.status = ${TestStatus.Failed} THEN 1 END) as fails
             FROM ${this.testInfoTable} t
             LEFT JOIN ${this.testInfoHistoryTable} h ON h.test_info_id = t.id
             WHERE t.name = ANY($1::TEXT[])
-            GROUP BY t.id, t.name, t.ema`,
+            GROUP BY t.id, t.name, t.ema
+            ORDER BY t.name, t.id`,
             values: [names],
         });
         const testInfo = new Map<string, TestSortItem>();

@@ -15,7 +15,7 @@ export async function insertMissingTestInfos(pool: pg.Pool, testInfoTable: strin
     const { rows } = await pool.query<{ name: string }>({
         text: `SELECT new_names.name FROM UNNEST($1::TEXT[]) AS new_names(name)
                WHERE NOT EXISTS (SELECT 1 FROM ${testInfoTable} AS info WHERE info.name = new_names.name)`,
-        values: [names],
+        values: [[...new Set(names)]],
     });
     const missing = rows.map(({ name }) => name);
     for (let start = 0; start < missing.length; start += INSERT_CHUNK_SIZE) {

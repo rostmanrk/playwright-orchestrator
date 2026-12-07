@@ -92,7 +92,7 @@ export class PostgreSQLAdapter implements Adapter {
 
     private async lockTestInfo(client: pg.PoolClient, testId: string): Promise<{ id: number; ema: number }> {
         const selectForUpdate = {
-            text: `SELECT id, ema FROM ${this.testInfoTable} WHERE name = $1 FOR UPDATE`,
+            text: `SELECT id, ema FROM ${this.testInfoTable} WHERE name = $1 ORDER BY id LIMIT 1 FOR UPDATE`,
             values: [testId],
         };
         const {
