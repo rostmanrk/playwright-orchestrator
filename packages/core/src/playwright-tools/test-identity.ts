@@ -1,3 +1,4 @@
+import type { TestDetailsAnnotation } from '@playwright/test';
 import type { Suite, TestCase } from '@playwright/test/reporter';
 
 interface SuiteInternal extends Suite {
@@ -17,9 +18,9 @@ export function getRecordedEntry(test: TestCase): TestCase | Suite {
     return entry;
 }
 
-export function getEntryAnnotations(entry: TestCase | Suite) {
-    const annotations = entry.type === 'test' ? entry.annotations : entry.allTests()[0]?.annotations;
-    return annotations?.map(({ type, description }) => ({ type, description }));
+export function getEntryAnnotations(entry: TestCase | Suite): TestDetailsAnnotation[] {
+    const annotations = entry.type === 'test' ? entry.annotations : (entry.allTests()[0]?.annotations ?? []);
+    return annotations.map(({ type, description }) => ({ type, description }));
 }
 
 /** Describe titles followed by the entry's title, without the root, project and file */

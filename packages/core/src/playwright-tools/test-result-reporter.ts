@@ -32,7 +32,7 @@ export default class TestResultReporter implements Reporter {
                     project: this.grouping === Grouping.Project ? project : undefined,
                     file,
                     title: entry.title,
-                    annotations: getEntryAnnotations(entry) ?? [],
+                    annotations: getEntryAnnotations(entry),
                 }),
                 titlePath: getTitlePath(test),
             },
