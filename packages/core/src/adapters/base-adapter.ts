@@ -2,6 +2,7 @@ import { injectable } from 'inversify';
 import { TestItem, ResultTestParams, HistoryItem, SaveTestResultParams } from '../types/adapters.js';
 import { TestReport, TestRunReport } from '../types/reporter.js';
 import { TestStatus } from '../types/test-info.js';
+import { buildReport, calculateEMA } from './result-recording.js';
 import type { Adapter } from './adapter.js';
 
 @injectable()
@@ -34,22 +35,10 @@ export abstract class BaseAdapter implements Adapter {
     }
 
     protected buildReport(test: TestItem, item: HistoryItem, newEma: number, history: HistoryItem[]): TestReport {
-        return {
-            file: test.meta.file,
-            position: test.meta.position,
-            projects: test.meta.projects,
-            status: item.status,
-            duration: item.duration,
-            averageDuration: newEma,
-            title: test.testId,
-            fails: history.filter((h) => h.status === TestStatus.Failed).length,
-            lastSuccessfulRunTimestamp: history.findLast((h) => h.status === TestStatus.Passed)?.updated,
-        };
+        return buildReport(test, item, newEma, history);
     }
 
     protected calculateEMA(current: number, ema: number, window: number): number {
-        if (ema === 0) return current;
-        const k = 2 / (window + 1);
-        return current * k + ema * (1 - k);
+        return calculateEMA(current, ema, window);
     }
 }

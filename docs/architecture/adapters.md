@@ -24,6 +24,17 @@ Two base classes hold the logic that must not differ between backends:
 
 Each adapter package exports `register(container, options)` and `createOptions(command)`. Dead shard logic is shared: adapters call `getAliveUntil` and `getDeadShardIds` from [claim.ts](../../packages/core/src/helpers/claim.ts), and must not reimplement it. See [shard-lifecycle.md](shard-lifecycle.md).
 
+## Result recording
+
+[result-recording.ts](../../packages/core/src/adapters/result-recording.ts) owns the rules for a saved result: the new EMA, trimming the history to `historyWindow`, the fail count, the last success and the report row. An adapter implements `recordTestResult(runId, test, record)` and only moves data:
+
+- In one atomic step it loads the test history (`EMPTY_TEST_HISTORY` when the test has none), calls `record`, stores the returned history and report row, and releases the test's claim. Each backend makes the step atomic its own way: a transaction with a row lock, a version check, `WATCH`/`MULTI`, or a file lock.
+- `record` is pure, so an adapter that retries after a write conflict calls it again with the history it reloaded.
+- The EMA is read inside the same step, so two runs saving the same test do not lose an update.
+- The result's `updated` time comes from the host clock in core, not from the database.
+
+Adapters move to `recordTestResult` one at a time; until then `TestEventHandler` uses `updateTestWithResults` for an adapter that does not implement it.
+
 ## All adapters must behave the same
 
 A change to `ShardHandler`, `Adapter` or `TestRunCreator` behavior has to be made in all six adapters. Two suites check that they agree:

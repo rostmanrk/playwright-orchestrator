@@ -12,6 +12,7 @@ import type {
 import type { TestStatus } from '../../../packages/core/src/types/test-info.js';
 import type { ReporterTestRun, ReporterTestRunInfo } from '../../../packages/core/src/types/test-info.js';
 import type { Adapter } from '../../../packages/core/src/adapters/adapter.js';
+import { recordResult } from '../../../packages/core/src/adapters/result-recording.js';
 import type { Initializer } from '../../../packages/core/src/adapters/initializer.js';
 import type { RunInfoLoader } from '../../../packages/core/src/adapters/run-info-loader.js';
 import type { ShardHandler } from '../../../packages/core/src/adapters/shard-handler.js';
@@ -153,13 +154,20 @@ export function createHarness(getStorageOptions: () => string[]) {
                 return tests;
             },
             counters: () => shardHandler.getRemainingCounters(config!),
-            save: (test: TestItem, status: TestStatus, duration: number) =>
-                adapter.updateTestWithResults(status, {
+            save(test: TestItem, status: TestStatus, duration: number) {
+                if (adapter.recordTestResult) {
+                    const item = { status, duration, updated: Date.now() };
+                    return adapter.recordTestResult(runId, test, (testHistory) =>
+                        recordResult(testHistory, item, config!.options.historyWindow, test),
+                    );
+                }
+                return adapter.updateTestWithResults(status, {
                     runId,
                     test,
                     testResult: { duration, tests: [] },
                     config: config!,
-                }),
+                });
+            },
             finish: () => shardHandler.finishShard(),
         };
         return shard;
