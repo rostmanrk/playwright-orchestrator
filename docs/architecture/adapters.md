@@ -115,7 +115,7 @@ Code: [packages/mongo/src](../../packages/mongo/src). Three collections with the
 - **Claim** is `findOneAndUpdate` on the run's `_id` range with `status` ready (and `meta.projects` equal to the project for `getNextTestByProject`). It sets `status` to ongoing and `meta.shardId`, then decrements the counters on the run document with `$inc`. The query has no sort.
 - **`startShard`** is one `findOneAndUpdate` with an update pipeline. It sets the run status (`Created` or `Run` becomes `Run`, anything else `RepeatRun`), merges the shard record with the new `aliveUntil` and returns the document as it was before. Because the returned status is the previous one, only the shard that sees `Finished` runs the repeat steps. Those set ongoing tests of dead shards (`meta.shardId $in`) and failed tests to ready, then recompute the counters with an aggregation.
 - The heartbeat sets `shards.{shardId}.aliveUntil`.
-- History is kept in the `tests_info` document of the test and trimmed with `$push` and `$slice`.
+- **Recording a result** is a compare-and-set on the test's `tests_info` document: read it, let core apply the result, then update it only if its `version` is unchanged (or insert it if it was missing), and retry on a conflict. Mongo has no transactions without a replica set, so the report is written to the test document afterwards, with `ignoreUndefined` so a missing last success is not stored as `null`. The report lists every test document that has a `report`, so a failed test keeps its row during a repeat run.
 
 ## Adding a storage adapter
 
