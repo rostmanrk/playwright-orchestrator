@@ -251,7 +251,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
             );
             return;
         }
-        await this.adapter.updateTestWithResults(status, {
+        await this.adapter.updateTestWithResults!(status, {
             runId: this.runContext.runId,
             test,
             testResult: { duration, tests: results },

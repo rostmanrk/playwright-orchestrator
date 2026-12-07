@@ -50,11 +50,14 @@ describe.each([
         expect(testRun.status).toBe(RunStatus.Finished);
         expect(Object.values(testRun.shards).every((shard) => shard.finished)).toBe(true);
 
-        const results = await readJson<{ testId: string; status: TestStatus }[]>(
+        const results = await readJson<{ testId: string; report: { status: TestStatus } }[]>(
             join(storage, `${runId}.results.json`),
         );
         expect(results).toEqual([
-            expect.objectContaining({ testId: 'interrupt.spec.ts > waits for interrupt', status: TestStatus.Failed }),
+            expect.objectContaining({
+                testId: 'interrupt.spec.ts > waits for interrupt',
+                report: expect.objectContaining({ status: TestStatus.Failed }),
+            }),
         ]);
     });
 });

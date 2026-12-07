@@ -161,7 +161,7 @@ export function createHarness(getStorageOptions: () => string[]) {
                         recordResult(testHistory, item, config!.options.historyWindow, test),
                     );
                 }
-                return adapter.updateTestWithResults(status, {
+                return adapter.updateTestWithResults!(status, {
                     runId,
                     test,
                     testResult: { duration, tests: [] },
