@@ -26,7 +26,12 @@ Each adapter package exports `register(container, options)` and `createOptions(c
 
 ## All adapters must behave the same
 
-A change to `ShardHandler`, `Adapter` or `TestRunCreator` behavior has to be made in all six adapters. The e2e suite in [storage-suite.ts](../../tests/utils/storage-suite.ts) runs against every adapter and compares reports with snapshots in [tests/**snapshots**](../../tests/__snapshots__). The snapshots are shared, so any difference between two adapters fails a test.
+A change to `ShardHandler`, `Adapter` or `TestRunCreator` behavior has to be made in all six adapters. Two suites check that they agree:
+
+- The **contract suite** in [storage-contract/](../../tests/utils/storage-contract/) calls the interfaces directly and states the behavior as named cases: claiming, counters, repeat runs, abandoned claims, history and the report. Add a case to the file for its area (claiming, repeat run, or results and report) for any behavior the adapters must share. An adapter that does not pass a case yet lists it in `knownFailures` in its e2e test file. Reasons: [ADR 0017](../decisions/0017-contract-suite-at-the-storage-seam.md).
+- The **e2e suite** in [storage-suite.ts](../../tests/utils/storage-suite.ts) runs `create`, `run` and `create-report` through the CLI and compares reports with snapshots in [tests/**snapshots**](../../tests/__snapshots__). The snapshots are shared, so any difference between two adapters fails a test.
+
+`getReportData` returns one row for each test with a saved result, and none for tests still queued or claimed. A test that never passed has no `lastSuccessfulRunTimestamp`.
 
 `TestItem.meta` ([types/adapters.ts](../../packages/core/src/types/adapters.ts)) is stored as JSON in every backend. The SQL adapters filter on `meta->projects` for `getNextTestByProject`, and every adapter stores `meta.shardId` when it claims a test. The shape of `meta` can change, because a run can only be resumed by the CLI version that created it ([ADR 0013](../decisions/0013-runs-resumable-only-by-same-version.md)).
 
@@ -106,4 +111,4 @@ Code: [packages/mongo/src](../../packages/mongo/src). Three collections with the
 2. Implement `Adapter`, `Initializer`, `ShardHandler` and `TestRunCreator`. Extend `BaseAdapter` and `BaseTestRunCreator`. Use `getAliveUntil` and `getDeadShardIds` from core. Make claims atomic, and make the finished to repeat transition happen once.
 3. Export `register(container, options)` and `createOptions(command)`. Attach error listeners to long-lived clients, and close them in a `@preDestroy` hook.
 4. Add the package name to [plugins-list.ts](../../packages/core/src/plugins-list.ts), an e2e test in [tests/e2e](../../tests/e2e) that uses the shared storage suite, and a job in `.github/workflows/pr.yml`.
-5. Run the new adapter's e2e test and check that it produces the existing shared snapshots.
+5. Run the new adapter's e2e test and check that it passes the contract suite and produces the existing shared snapshots.

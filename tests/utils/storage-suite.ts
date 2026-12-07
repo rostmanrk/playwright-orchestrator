@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, it } from 'vitest';
 import { rm } from 'node:fs/promises';
 import { Grouping } from '../../packages/core/src/types/adapters.js';
 import { testAbandonedClaims } from './test-abandoned-claims.js';
+import { defineStorageContract, type ContractCase } from './storage-contract/index.js';
 import { testStorage } from './test-storage.js';
 
 export interface Storage {
@@ -11,8 +12,17 @@ export interface Storage {
     stop?: () => Promise<unknown>;
 }
 
-/** The e2e tests every storage adapter must pass, with the same snapshots */
-export function defineStorageSuite(name: string, start: () => Promise<Storage>) {
+export interface StorageSuiteOptions {
+    /** Contract cases this adapter fails today; each runs as `it.fails` until its fix removes it from the list */
+    knownFailures?: readonly ContractCase[];
+}
+
+/** The e2e tests every storage adapter must pass, with the same snapshots, and the storage contract */
+export function defineStorageSuite(
+    name: string,
+    start: () => Promise<Storage>,
+    { knownFailures = [] }: StorageSuiteOptions = {},
+) {
     const reportsFolder = `./test-reports-folder-${name}`;
 
     describe(`${name} plugin`, () => {
@@ -34,5 +44,7 @@ export function defineStorageSuite(name: string, start: () => Promise<Storage>) 
         it('re-runs tests claimed by a killed shard', async () => {
             await testAbandonedClaims(storage!.storageOptions);
         });
+
+        defineStorageContract(() => storage!.storageOptions, knownFailures);
     });
 }
