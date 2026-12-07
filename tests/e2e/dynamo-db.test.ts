@@ -21,8 +21,6 @@ defineStorageSuite(
     },
     {
         knownFailures: [
-            // getNextTestByProject filters on a `ps` attribute that is never written
-            'claim-by-project',
             // the repeat run counts only failed tests, not tests never claimed
             'repeat-run-requeue',
         ],

@@ -337,7 +337,8 @@ export class DynamoDbShardHandler implements ShardHandler {
             ExpressionAttributeNames: {
                 '#pk': Fields.Id,
                 '#sk': Fields.Order,
-                '#projects': Fields.Projects,
+                '#meta': Fields.Meta,
+                '#projects': 'projects',
             },
             ExpressionAttributeValues: {
                 ':pk': runId,
@@ -345,7 +346,7 @@ export class DynamoDbShardHandler implements ShardHandler {
                 ':end': start + OFFSET_STEP - 1,
                 ':projects': [project],
             },
-            FilterExpression: '#projects = :projects',
+            FilterExpression: '#meta.#projects = :projects',
             Limit: 1,
         };
 
