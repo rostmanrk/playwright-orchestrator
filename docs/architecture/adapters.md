@@ -89,11 +89,11 @@ Code: [packages/dynamo-db/src](../../packages/dynamo-db/src). One table, `{prefi
 - The run item is `pk = runId, sk = 0`: config, status, shards, counters (in `cfg`). A test's history item is `pk = testId, sk = 0`.
 - Each test of a run is an item with `pk = runId` and `sk = order + status offset`. The status is a numeric range of the sort key: pending `0`, running `100,000,000`, succeeded `200,000,000`, failed `300,000,000`. Querying a range with `Limit: 1` returns the next test in order.
 - **Claim** moves the item from the pending to the running range with a transaction (delete plus put, with `meta.shardId`). The delete is conditional, so if another shard moved it first, the transaction fails and the shard queries again.
-- **Saving a result** is one transaction: update the test's history item (guarded by a version counter, retried up to 5 times), delete the running item (the claim ends), put the item in the succeeded or failed range with the report.
+- **Recording a result** reads the test's history item, lets core apply the result, then writes one transaction: update the history item if its version counter is unchanged (or put it if it was missing), delete the running item (the claim ends), and put the item in the succeeded or failed range with the report as is. A conflict cancels the transaction, and the adapter reads again and retries, up to 6 attempts.
 - **Repeat run.** The status change from finished to repeat is a conditional update, so one shard wins. It moves failed items to pending, queries the running range for items whose `meta.shardId` is a dead shard and moves them back with the same conditional move, which is skipped if a result was saved meanwhile.
 - **Shard and heartbeat.** The shard is created with `if_not_exists`, and `aliveUntil` is set by a separate update. DynamoDB rejects setting a map entry and a field inside it in one expression.
 - Field names are shortened (`Fields` enum) to save item size. Items have a TTL in days (`getTtl`).
-- `getNextTestByProject` filters on `ps = [project]` with a paginated query.
+- `getNextTestByProject` filters on `m.projects = [project]` with a paginated query.
 
 ## pg and mysql
 

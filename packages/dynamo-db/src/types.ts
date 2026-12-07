@@ -1,4 +1,4 @@
-import { ResultTestParams, TestRunConfig, TestShard, TestItem } from '@playwright-orchestrator/core';
+import type { ResultTestParams, TestRunConfig, TestShard, TestItem, TestReport } from '@playwright-orchestrator/core';
 import { Fields } from './constants.js';
 
 export interface TestItemDb {
@@ -10,13 +10,6 @@ export interface TestItemDb {
     [Fields.Ttl]: number;
     [Fields.Report]?: TestReport;
     [Fields.Meta]: TestItem['meta'];
-}
-
-export interface TestReport {
-    [Fields.Duration]: number;
-    [Fields.EMA]: number;
-    [Fields.Fails]: number;
-    [Fields.LastSuccess]: number;
 }
 
 export interface TestRunDb {
