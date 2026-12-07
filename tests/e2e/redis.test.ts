@@ -16,8 +16,6 @@ defineStorageSuite(
         knownFailures: [
             // the repeat run counts only failed tests, not tests never claimed
             'repeat-run-requeue',
-            // failed tests are queued in the order their results were saved
-            'repeat-run-order',
         ],
     },
 );
