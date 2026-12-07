@@ -35,7 +35,6 @@ Each file in `decisions/` records one design choice and the reason for it. The a
 14. [0014. Per-command DI container and runtime plugins](decisions/0014-per-command-di-container-runtime-plugins.md)
 15. [0015. Private, complete error logs](decisions/0015-private-complete-error-logs.md)
 16. [0016. Auto batch mode](decisions/0016-auto-batch-mode.md)
-17. [0017. Contract suite at the storage seam](decisions/0017-contract-suite-at-the-storage-seam.md)
 
 ## Adding an ADR
 

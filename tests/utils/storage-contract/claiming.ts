@@ -1,13 +1,11 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Grouping } from '../../../packages/core/src/types/adapters.js';
 import type { TestItem } from '../../../packages/core/src/types/adapters.js';
 import { ids, sorted, type Harness } from './harness.js';
 
-export type ClaimingCase = 'counters-on-create' | 'claim-order' | 'concurrent-claims' | 'claim-by-project';
-
-export function defineClaimingContract({ defineTests, createRun, openShard, contractCase }: Harness) {
+export function defineClaimingContract({ defineTests, createRun, openShard }: Harness) {
     describe('creating and claiming', () => {
-        contractCase('counters-on-create', 'counts the queued tests and sums their EMA', async () => {
+        it('counts the queued tests and sums their EMA', async () => {
             const { runInfo } = defineTests([
                 { title: 'a', timeout: 3000 },
                 { title: 'b', timeout: 2000 },
@@ -19,7 +17,7 @@ export function defineClaimingContract({ defineTests, createRun, openShard, cont
             expect(await shard.counters()).toEqual({ remainingCount: 3, remainingTime: 6000 });
         });
 
-        contractCase('claim-order', 'hands out each test once, longest EMA first', async () => {
+        it('hands out each test once, longest EMA first', async () => {
             const { runInfo, id } = defineTests([
                 { title: 'short', timeout: 1000 },
                 { title: 'long', timeout: 3000 },
@@ -35,7 +33,7 @@ export function defineClaimingContract({ defineTests, createRun, openShard, cont
             expect(await shard.counters()).toEqual({ remainingCount: 0, remainingTime: 0 });
         });
 
-        contractCase('concurrent-claims', 'never hands one test to two shards', async () => {
+        it('never hands one test to two shards', async () => {
             const titles = Array.from({ length: 20 }, (_, index) => `test ${index}`);
             const { runInfo, id } = defineTests(titles.map((title) => ({ title, timeout: 1000 })));
             const runId = await createRun(runInfo);
@@ -47,7 +45,7 @@ export function defineClaimingContract({ defineTests, createRun, openShard, cont
             expect(sorted(ids(claimed))).toEqual(sorted(titles.map(id)));
         });
 
-        contractCase('claim-by-project', "hands out only the project's tests", async () => {
+        it("hands out only the project's tests", async () => {
             const { runInfo } = defineTests([
                 { title: 'a', timeout: 2000, projects: ['chrome', 'firefox'] },
                 { title: 'b', timeout: 1000, projects: ['chrome', 'firefox'] },

@@ -1,4 +1,3 @@
-import { it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Command } from '@commander-js/extra-typings';
 import { Container } from 'inversify';
@@ -18,7 +17,6 @@ import type { RunInfoLoader } from '../../../packages/core/src/adapters/run-info
 import type { ShardHandler } from '../../../packages/core/src/adapters/shard-handler.js';
 import type { TestRunCreator } from '../../../packages/core/src/adapters/test-run-creator.js';
 import { makeProject } from '../factories.js';
-import type { ContractCase } from './index.js';
 
 interface PluginModule {
     register: (container: Container, options: any) => void | Promise<void>;
@@ -43,7 +41,10 @@ interface TestDefinition {
 }
 
 interface ShardOptions {
-    /** 1 makes the shard dead as soon as it has started, as if it was killed */
+    /**
+     * 1 makes the shard dead as soon as it has started, as if it was killed. Fake timers cannot do this:
+     * some adapters compare `aliveUntil` with the database clock.
+     */
     heartbeatTimeout?: number;
 }
 
@@ -59,7 +60,7 @@ export type Harness = ReturnType<typeof createHarness>;
 export type Shard = Awaited<ReturnType<Harness['openShard']>>;
 
 /** Builds the adapter named by the storage options the way the CLI does, one container per simulated process */
-export function createHarness(getStorageOptions: () => string[], knownFailures: readonly ContractCase[]) {
+export function createHarness(getStorageOptions: () => string[]) {
     let plugin: PluginModule;
     let pluginOptions: Record<string, unknown>;
     const containers: Container[] = [];
@@ -164,11 +165,5 @@ export function createHarness(getStorageOptions: () => string[], knownFailures: 
         return shard;
     }
 
-    /** A case named by its ID; expected to fail when the adapter lists the ID in its known failures */
-    function contractCase(id: ContractCase, title: string, body: () => Promise<void>) {
-        const define = knownFailures.includes(id) ? it.fails : it;
-        define(`${id}: ${title}`, body);
-    }
-
-    return { initialize, closeContainers, defineTests, createRun, openShard, contractCase };
+    return { initialize, closeContainers, defineTests, createRun, openShard };
 }

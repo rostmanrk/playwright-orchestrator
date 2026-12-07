@@ -1,11 +1,9 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { TestStatus } from '../../../packages/core/src/types/test-info.js';
 import type { TestReport } from '../../../packages/core/src/types/reporter.js';
 import { CLOCK_SKEW, type Harness } from './harness.js';
 
-export type ResultsCase = 'results-across-runs' | 'history-window' | 'report-rows' | 'report-never-passed';
-
-export function defineResultsContract({ defineTests, createRun, openShard, contractCase }: Harness) {
+export function defineResultsContract({ defineTests, createRun, openShard }: Harness) {
     /** Runs one test in a new run each time and returns each run's report row */
     async function runRepeatedly(statuses: [TestStatus, number][], historyWindow = 10) {
         const { runInfo } = defineTests([{ title: 'a', timeout: 1000 }]);
@@ -26,7 +24,7 @@ export function defineResultsContract({ defineTests, createRun, openShard, contr
     }
 
     describe('results and report', () => {
-        contractCase('results-across-runs', 'keeps EMA, fails and last success across runs', async () => {
+        it('keeps EMA, fails and last success across runs', async () => {
             const [first, second] = await runRepeatedly([
                 [TestStatus.Passed, 100],
                 [TestStatus.Failed, 200],
@@ -43,7 +41,7 @@ export function defineResultsContract({ defineTests, createRun, openShard, contr
             expect(second.row?.lastSuccessfulRunTimestamp).toBeLessThanOrEqual(first.savedTo + CLOCK_SKEW);
         });
 
-        contractCase('history-window', 'counts fails within the history window only', async () => {
+        it('counts fails within the history window only', async () => {
             const rows = await runRepeatedly(
                 [
                     [TestStatus.Failed, 100],
@@ -56,7 +54,7 @@ export function defineResultsContract({ defineTests, createRun, openShard, contr
             expect(rows.map(({ row }) => row?.fails)).toEqual([1, 2, 1]);
         });
 
-        contractCase('report-rows', 'reports only tests with a saved result', async () => {
+        it('reports only tests with a saved result', async () => {
             const { runInfo, id } = defineTests([
                 { title: 'saved', timeout: 3000 },
                 { title: 'claimed', timeout: 2000 },
@@ -75,7 +73,7 @@ export function defineResultsContract({ defineTests, createRun, openShard, contr
             expect(report.tests.map((test) => test.title)).toEqual([id('saved')]);
         });
 
-        contractCase('report-never-passed', 'has no last success for a test that never passed', async () => {
+        it('has no last success for a test that never passed', async () => {
             const [{ row }] = await runRepeatedly([[TestStatus.Failed, 100]]);
 
             expect(row).toMatchObject({ status: TestStatus.Failed, fails: 1 });

@@ -1,5 +1,5 @@
 ---
-description: "The adapter interfaces and how each storage backend (file, pg, mysql, mongo, dynamo-db, redis) implements them."
+description: 'The adapter interfaces and how each storage backend (file, pg, mysql, mongo, dynamo-db, redis) implements them.'
 ---
 
 # Adapters
@@ -28,7 +28,7 @@ Each adapter package exports `register(container, options)` and `createOptions(c
 
 A change to `ShardHandler`, `Adapter` or `TestRunCreator` behavior has to be made in all six adapters. Two suites check that they agree:
 
-- The **contract suite** in [storage-contract/](../../tests/utils/storage-contract/) calls the interfaces directly and states the behavior as named cases: claiming, counters, repeat runs, abandoned claims, history and the report. Add a case to the file for its area (claiming, repeat run, or results and report) for any behavior the adapters must share. An adapter that does not pass a case yet lists it in `knownFailures` in its e2e test file. Reasons: [ADR 0017](../decisions/0017-contract-suite-at-the-storage-seam.md).
+- The **contract suite** in [storage-contract/](../../tests/utils/storage-contract/) calls the interfaces directly and states the behavior as named cases: claiming, counters, repeat runs, abandoned claims, history and the report. Add a case to the file for its area (claiming, repeat run, or results and report) for any behavior the adapters must share.
 - The **e2e suite** in [storage-suite.ts](../../tests/utils/storage-suite.ts) runs `create`, `run` and `create-report` through the CLI and compares reports with snapshots in [tests/**snapshots**](../../tests/__snapshots__). The snapshots are shared, so any difference between two adapters fails a test.
 
 `getReportData` returns one row for each test with a saved result, and none for tests still queued or claimed. A test that never passed has no `lastSuccessfulRunTimestamp`.

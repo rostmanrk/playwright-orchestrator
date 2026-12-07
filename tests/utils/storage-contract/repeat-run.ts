@@ -1,18 +1,9 @@
-import { describe, expect } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { TestItem } from '../../../packages/core/src/types/adapters.js';
 import { TestStatus } from '../../../packages/core/src/types/test-info.js';
 import { ids, sorted, type Harness } from './harness.js';
 
-export type RepeatRunCase =
-    | 'repeat-run-requeue'
-    | 'repeat-run-order'
-    | 'repeat-run-once'
-    | 'finish-shard-reused-id'
-    | 'abandoned-claims-dead-shard'
-    | 'abandoned-claims-same-id'
-    | 'alive-claims-kept';
-
-export function defineRepeatRunContract({ defineTests, createRun, openShard, contractCase }: Harness) {
+export function defineRepeatRunContract({ defineTests, createRun, openShard }: Harness) {
     /** Five tests with EMAs a to e of 5s to 1s, run by a shard that saves the results given by title */
     async function runFirstPass(results: [title: string, status: TestStatus][], shardId = 'first') {
         const { runInfo, id } = defineTests(
@@ -49,7 +40,7 @@ export function defineRepeatRunContract({ defineTests, createRun, openShard, con
     }
 
     describe('repeat run', () => {
-        contractCase('repeat-run-requeue', 'queues failed tests and tests never claimed, not passed ones', async () => {
+        it('queues failed tests and tests never claimed, not passed ones', async () => {
             const { runId, id } = await runFirstPass([
                 ['a', TestStatus.Failed],
                 ['b', TestStatus.Passed],
@@ -63,7 +54,7 @@ export function defineRepeatRunContract({ defineTests, createRun, openShard, con
             expect(sorted(ids(await repeat.claimAll()))).toEqual(sorted(['a', 'c', 'd', 'e'].map(id)));
         });
 
-        contractCase('repeat-run-order', 'hands out queued tests longest EMA first', async () => {
+        it('hands out queued tests longest EMA first', async () => {
             // Results saved in the opposite order to the queue
             const { runId, id } = await runFirstPass([
                 ['c', TestStatus.Failed],
@@ -77,7 +68,7 @@ export function defineRepeatRunContract({ defineTests, createRun, openShard, con
             expect(ids(await repeat.claimAll())).toEqual(['a', 'c', 'd', 'e'].map(id));
         });
 
-        contractCase('repeat-run-once', 'queues each test once when shards start together', async () => {
+        it('queues each test once when shards start together', async () => {
             const titles = ['a', 'b', 'c', 'd', 'e'];
             const { runId, id } = await runFirstPass(titles.map((title) => [title, TestStatus.Failed]));
 
@@ -88,69 +79,57 @@ export function defineRepeatRunContract({ defineTests, createRun, openShard, con
             expect(sorted(ids(claimed))).toEqual(sorted(titles.map(id)));
         });
 
-        contractCase(
-            'finish-shard-reused-id',
-            'starts another repeat run after a shard id finishes again',
-            async () => {
-                // CI retries a job with the same --shard-id
-                const { runId, id } = await runFirstPass(
-                    [
-                        ['a', TestStatus.Failed],
-                        ['b', TestStatus.Passed],
-                        ['c', TestStatus.Passed],
-                        ['d', TestStatus.Passed],
-                        ['e', TestStatus.Passed],
-                    ],
-                    'ci',
-                );
-                const retry = await openShard(runId, 'ci');
-                await retry.start();
-                const [failedAgain] = await retry.claimAll();
-                await retry.save(failedAgain, TestStatus.Failed, 100);
-                await retry.finish();
+        it('starts another repeat run after a shard id finishes again', async () => {
+            // CI retries a job with the same --shard-id
+            const { runId, id } = await runFirstPass(
+                [
+                    ['a', TestStatus.Failed],
+                    ['b', TestStatus.Passed],
+                    ['c', TestStatus.Passed],
+                    ['d', TestStatus.Passed],
+                    ['e', TestStatus.Passed],
+                ],
+                'ci',
+            );
+            const retry = await openShard(runId, 'ci');
+            await retry.start();
+            const [failedAgain] = await retry.claimAll();
+            await retry.save(failedAgain, TestStatus.Failed, 100);
+            await retry.finish();
 
-                const secondRetry = await openShard(runId, 'ci');
-                await secondRetry.start();
+            const secondRetry = await openShard(runId, 'ci');
+            await secondRetry.start();
 
-                expect(ids(await secondRetry.claimAll())).toEqual([id('a')]);
-            },
-        );
+            expect(ids(await secondRetry.claimAll())).toEqual([id('a')]);
+        });
 
-        contractCase(
-            'abandoned-claims-dead-shard',
-            'queues tests claimed by a shard that stopped its heartbeat',
-            async () => {
-                const { runId, id } = await runWithClaimLeftBehind(async (runId) => {
-                    const killed = await openShard(runId, 'killed', { heartbeatTimeout: 1 });
-                    await killed.start();
-                    await killed.claim();
-                });
+        it('queues tests claimed by a shard that stopped its heartbeat', async () => {
+            const { runId, id } = await runWithClaimLeftBehind(async (runId) => {
+                const killed = await openShard(runId, 'killed', { heartbeatTimeout: 1 });
+                await killed.start();
+                await killed.claim();
+            });
 
-                const repeat = await openShard(runId, 'repeat');
-                await repeat.start();
+            const repeat = await openShard(runId, 'repeat');
+            await repeat.start();
 
-                expect(ids(await repeat.claimAll())).toEqual([id('a')]);
-            },
-        );
+            expect(ids(await repeat.claimAll())).toEqual([id('a')]);
+        });
 
-        contractCase(
-            'abandoned-claims-same-id',
-            'queues tests claimed by an earlier process with the same shard id',
-            async () => {
-                const { runId, id } = await runWithClaimLeftBehind(async (runId) => {
-                    const crashed = await openShard(runId, 'ci');
-                    await crashed.start();
-                    await crashed.claim();
-                });
+        it('queues tests claimed by an earlier process with the same shard id', async () => {
+            const { runId, id } = await runWithClaimLeftBehind(async (runId) => {
+                const crashed = await openShard(runId, 'ci');
+                await crashed.start();
+                await crashed.claim();
+            });
 
-                const retry = await openShard(runId, 'ci');
-                await retry.start();
+            const retry = await openShard(runId, 'ci');
+            await retry.start();
 
-                expect(ids(await retry.claimAll())).toEqual([id('a')]);
-            },
-        );
+            expect(ids(await retry.claimAll())).toEqual([id('a')]);
+        });
 
-        contractCase('alive-claims-kept', 'keeps tests claimed by a shard that is still alive', async () => {
+        it('keeps tests claimed by a shard that is still alive', async () => {
             const { runId } = await runWithClaimLeftBehind(async (runId) => {
                 const slow = await openShard(runId, 'slow');
                 await slow.start();
