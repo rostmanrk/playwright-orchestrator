@@ -14,8 +14,6 @@ defineStorageSuite(
     },
     {
         knownFailures: [
-            // finishShard skips the status update when the shard finished before
-            'finish-shard-reused-id',
             // history is trimmed by `updated`, which has one-second precision, so saves in the same second tie
             'history-window',
             // getReportData returns tests without a result

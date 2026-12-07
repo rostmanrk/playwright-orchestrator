@@ -14,8 +14,6 @@ defineStorageSuite(
     },
     {
         knownFailures: [
-            // finishShard skips the status update when the shard finished before
-            'finish-shard-reused-id',
             // getReportData returns tests without a result
             'report-rows',
         ],

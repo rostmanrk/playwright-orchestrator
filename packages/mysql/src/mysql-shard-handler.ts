@@ -207,9 +207,12 @@ export class MySQLShardHandler implements ShardHandler {
         const shardFinishedPath = `$."${shardId}".finished`;
         await this.pool.query(
             `UPDATE ??
-                SET status = ?, updated = CURRENT_TIMESTAMP, shards = JSON_SET(shards, ?, ROUND(UNIX_TIMESTAMP(NOW(3)) * 1000))
-                WHERE id = UUID_TO_BIN(?) AND JSON_EXTRACT(COALESCE(shards, JSON_OBJECT()), ?) IS NULL`,
-            [this.configTable, RunStatus.Finished, shardFinishedPath, runId, shardFinishedPath],
+                SET status = ?, updated = CURRENT_TIMESTAMP,
+                shards = IF(JSON_EXTRACT(COALESCE(shards, JSON_OBJECT()), ?) IS NULL,
+                    JSON_SET(shards, ?, ROUND(UNIX_TIMESTAMP(NOW(3)) * 1000)),
+                    shards)
+                WHERE id = UUID_TO_BIN(?)`,
+            [this.configTable, RunStatus.Finished, shardFinishedPath, shardFinishedPath, runId],
         );
     }
 
