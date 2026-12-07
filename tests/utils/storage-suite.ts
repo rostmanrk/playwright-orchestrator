@@ -21,7 +21,7 @@ export function defineStorageSuite(name: string, start: () => Promise<Storage>) 
 
         beforeAll(async () => {
             storage = await start();
-        });
+        }, 180_000);
 
         afterAll(async () => {
             await storage?.stop?.();

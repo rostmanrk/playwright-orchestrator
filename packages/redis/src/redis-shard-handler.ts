@@ -137,15 +137,25 @@ local current = redis.call('GET', KEYS[1])
 if current ~= ARGV[1] then return 0 end
 local items = redis.call('LRANGE', KEYS[2], 0, -1)
 redis.call('DEL', KEYS[2])
-for i = 1, #items do redis.call('RPUSH', KEYS[3], items[i]) end
-sortQueue(KEYS[3])
+local dead = {}
+for i = 5, #ARGV do dead[ARGV[i]] = true end
+local claimed = redis.call('HGETALL', KEYS[7])
+for i = 1, #claimed, 2 do
+    local testId = claimed[i]
+    if dead[redis.call('HGET', KEYS[8], testId)] then
+        table.insert(items, claimed[i + 1])
+        redis.call('HDEL', KEYS[7], testId)
+        redis.call('HDEL', KEYS[8], testId)
+    end
+end
 local totalEma = 0
 for i = 1, #items do
-    local item = cjson.decode(items[i])
-    totalEma = totalEma + (item.ema or 0)
+    redis.call('RPUSH', KEYS[3], items[i])
+    totalEma = totalEma + (cjson.decode(items[i]).ema or 0)
 end
+sortQueue(KEYS[3])
 local ttl = tonumber(ARGV[4])
--- The counters still hold the tests never claimed, so the failed tests are added to them
+-- The counters still hold the tests never claimed, so the requeued tests are added to them
 redis.call('INCRBY', KEYS[4], #items)
 redis.call('INCRBYFLOAT', KEYS[5], totalEma)
 redis.call('EXPIRE', KEYS[4], ttl)
@@ -153,7 +163,7 @@ redis.call('EXPIRE', KEYS[5], ttl)
 redis.call('SET', KEYS[1], ARGV[2], 'EX', ttl)
 redis.call('SET', KEYS[6], ARGV[3], 'EX', ttl)
 return 1`;
-            const won = await client.eval(script, {
+            await client.eval(script, {
                 keys: [
                     statusKey,
                     `${queueKey}:failed`,
@@ -161,17 +171,17 @@ return 1`;
                     `${key}:remainingCount`,
                     `${key}:remainingTime`,
                     updatedKey,
+                    this.claimedKey(runId),
+                    this.claimedShardsKey(runId),
                 ],
                 arguments: [
                     String(RunStatus.Finished),
                     String(RunStatus.RepeatRun),
                     String(new Date().getTime()),
                     String(this.ttl),
+                    ...(await this.getDeadShardIds(runId)),
                 ],
             });
-            if (won === 1) {
-                await this.requeueAbandonedTests(runId);
-            }
         } else if (status === RunStatus.Created) {
             await client
                 .multi()
@@ -192,8 +202,7 @@ return 1`;
         return this.loadConfig();
     }
 
-    /** Queues again the claimed tests without a result whose shard died */
-    private async requeueAbandonedTests(runId: string): Promise<void> {
+    private async getDeadShardIds(runId: string): Promise<string[]> {
         const client = await this.connection.getClient();
         const key = `${this._namePrefix}:${TEST_RUN}:${runId}`;
         const [dbShards, heartbeats] = (await client
@@ -208,34 +217,7 @@ return 1`;
                 { ...(JSON.parse(shard) as TestShard), aliveUntil: Number(heartbeats[shardId] ?? 0) },
             ]),
         );
-        const script = `${SORT_QUEUE}
-local dead = {}
-local requeued = false
-for i = 1, #ARGV do dead[ARGV[i]] = true end
-local claimed = redis.call('HGETALL', KEYS[1])
-for i = 1, #claimed, 2 do
-    local testId = claimed[i]
-    if dead[redis.call('HGET', KEYS[2], testId)] then
-        local item = claimed[i + 1]
-        redis.call('RPUSH', KEYS[3], item)
-        redis.call('HDEL', KEYS[1], testId)
-        redis.call('HDEL', KEYS[2], testId)
-        redis.call('INCRBY', KEYS[4], 1)
-        redis.call('INCRBYFLOAT', KEYS[5], cjson.decode(item).ema or 0)
-        requeued = true
-    end
-end
-if requeued then sortQueue(KEYS[3]) end`;
-        await client.eval(script, {
-            keys: [
-                this.claimedKey(runId),
-                this.claimedShardsKey(runId),
-                `${this._namePrefix}:${TESTS}:${runId}:queue`,
-                `${key}:remainingCount`,
-                `${key}:remainingTime`,
-            ],
-            arguments: getDeadShardIds(shards, this.runContext.shardId),
-        });
+        return getDeadShardIds(shards, this.runContext.shardId);
     }
 
     async heartbeat(): Promise<void> {

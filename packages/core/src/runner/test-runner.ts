@@ -95,7 +95,7 @@ export class TestRunner {
     }
 
     private async removePreviousOutput() {
-        await rm(this.runContext.outputFolder, { recursive: true, force: true });
+        await rm(this.runContext.outputFolder, { recursive: true, force: true, maxRetries: 5 });
     }
 
     private async runTestsUntilAvailable(config: TestRunConfig, browsers: Record<string, string>) {

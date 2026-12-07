@@ -44,13 +44,15 @@ Claiming a test removes it from the pending queue and records the claiming shard
 
 The `finished` time is not used. CI reuses shard IDs, so a shard that finished the first run may be the one running the repeat run.
 
-When `startShard` finds the run finished, it starts a **repeat run**. Exactly one shard performs the transition, and every adapter makes it atomic in its own way (a row lock, a conditional update, a compare-and-set script or a lock file). The repeat run puts three groups of tests back on the queue:
+When `startShard` finds the run finished, it starts a **repeat run**. Exactly one shard performs the transition: every adapter changes the status atomically (a row lock, a conditional update, a compare-and-set script or a lock file). The repeat run puts three groups of tests back on the queue:
 
-1. Tests whose last result is failed.
+1. Tests whose last result is failed, including results saved after the run finished by a shard that was still running.
 2. Tests claimed by a dead shard that have no result (abandoned claims).
 3. Tests that were never claimed, for example because the first run was interrupted.
 
-The queued tests are handed out longest EMA first, as in the first run, whatever order their results were saved in. It also resets the remaining counters to the new queue. The run's status becomes `RepeatRun`. The reasons and the timeout trade-off: [ADR 0006](../decisions/0006-claims-and-heartbeat-dead-shard-detection.md).
+The queued tests are handed out longest EMA first, as in the first run, whatever order their results were saved in. It also resets the remaining counters to the new queue. The run's status becomes `RepeatRun`.
+
+file, pg, mysql and redis requeue the tests in the same atomic step as the status change. mongo and dynamo-db change the status first and requeue afterwards, because mongo has no transactions without a replica set and a dynamo-db transaction holds at most 100 items. A shard that starts in between finds the queue empty or partial and finishes early, so the repeat run has less parallelism; a crash in between leaves the tests failed or claimed for the next repeat run. No test is lost. The reasons and the timeout trade-off: [ADR 0006](../decisions/0006-claims-and-heartbeat-dead-shard-detection.md).
 
 ## Claiming batches
 

@@ -95,7 +95,7 @@ export class PgShardHandler implements ShardHandler {
             if (result.rowCount === 0) {
                 throw new Error(`Run ${runId} not found`);
             }
-            const { updated: updatedBefore, status: statusBefore, shards } = result.rows[0];
+            const { status: statusBefore, shards } = result.rows[0];
             if (statusBefore === RunStatus.Finished) {
                 await client.query({
                     text: `UPDATE ${this.testsTable}
@@ -108,8 +108,8 @@ export class PgShardHandler implements ShardHandler {
                 await client.query({
                     text: `UPDATE ${this.testsTable}
                     SET updated = NOW(), status = $3
-                    WHERE run_id = $1 AND status = $2 AND updated <= $4;`,
-                    values: [runId, TestStatus.Failed, TestStatus.Ready, updatedBefore],
+                    WHERE run_id = $1 AND status = $2;`,
+                    values: [runId, TestStatus.Failed, TestStatus.Ready],
                 });
                 await client.query({
                     text: `UPDATE ${this.configTable}

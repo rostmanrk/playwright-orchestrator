@@ -42,5 +42,6 @@ Choices that look arbitrary and are not:
 - A shard that is only paused for longer than the timeout (a stopped VM, a long stall) is treated as dead, and its tests can run twice.
 - Heartbeat writes are extra storage traffic from every shard. The redis adapter keeps `aliveUntil` in its own hash so a heartbeat does not rewrite the shard JSON ([0010](0010-redis-lua-raw-strings-and-keys.md)).
 - Shards need clocks that agree, since `aliveUntil` is a timestamp written by one machine and compared on another.
+- The repeat-run rules (which tests go back on the queue) are written in each adapter's storage dialect, so each can requeue in the same atomic step as the status change where its backend allows it. The repeat-run cases of the contract suite ([repeat-run.ts](../../tests/utils/storage-contract/repeat-run.ts)) keep the adapters in step. mongo and dynamo-db requeue after the status change, which can cost a repeat run parallelism but loses no tests ([shard-lifecycle.md](../architecture/shard-lifecycle.md)).
 - Every adapter must record the claim with the test and clear it when saving the result. The file adapter's version is in [0009](0009-file-adapter-locking-and-atomic-writes.md).
 - See [shard-lifecycle.md](../architecture/shard-lifecycle.md).
