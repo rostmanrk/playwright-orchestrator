@@ -70,7 +70,7 @@ export function makeEvent({
     project = 'chrome',
     status = ok ? 'passed' : 'failed',
 }: EventOptions): TestReportEvent {
-    const event = {
+    return {
         type,
         project,
         test: {
@@ -92,6 +92,4 @@ export function makeEvent({
             error: undefined,
         },
     };
-    // TestReportEvent requires every TestCase and TestResult field; the reporter sends only these
-    return event as unknown as TestReportEvent;
 }
