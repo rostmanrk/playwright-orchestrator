@@ -1,11 +1,18 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { BatchProcess } from '../../packages/core/src/runner/batch-process.js';
-import type { PlaywrightCli } from '../../packages/core/src/helpers/run-playwright.js';
+import type { PlaywrightCli } from '../../packages/core/src/helpers/playwright-cli.js';
 import type { TestEventHandlerFactory } from '../../packages/core/src/runner/test-event-handler.js';
 import type { TestItem, TestRunConfig } from '../../packages/core/src/types/adapters.js';
 import { Grouping } from '../../packages/core/src/types/adapters.js';
+import { makeGrepPatterns } from '../../packages/core/src/helpers/regex.js';
 import { makeConfig, makeTestItem } from '../utils/factories.js';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+    const fsPromises = await importOriginal<typeof import('node:fs/promises')>();
+    return { ...fsPromises, writeFile: vi.fn(fsPromises.writeFile) };
+});
 
 interface PlaywrightRun {
     args: string[];
@@ -93,11 +100,14 @@ describe('BatchProcess — test selection', () => {
     });
 
     it('selects the tests with --grep when Playwright has no --test-list', async () => {
-        const { run } = await runBatch([makeTestItem('foo')], {
-            playwright: makePlaywrightCli({ supportsTestList: false }),
-        });
+        const tests = [makeTestItem('foo'), makeTestItem('bar', { meta: { projects: ['firefox'] } })];
 
-        expect(run.args[0]).toBe('--grep');
+        const { run } = await runBatch(tests, { playwright: makePlaywrightCli({ supportsTestList: false }) });
+
+        expect(run.args.slice(0, 2)).toEqual([
+            '--grep',
+            [...makeGrepPatterns(tests[0].meta), ...makeGrepPatterns(tests[1].meta)].join('|'),
+        ]);
     });
 
     it('selects the tests with --grep when a title contains ›', async () => {
@@ -141,6 +151,17 @@ describe('BatchProcess — Playwright invocation', () => {
         expect(run.env.PLAYWRIGHT_BLOB_OUTPUT_FILE).toMatch(/^blob-reports[\\/][0-9a-f-]{36}\.zip$/);
         expect(run.env.PLAYWRIGHT_ORCHESTRATOR_BROWSERS).toBe('{"chrome":"ws://browser"}');
         expect(run.env.PLAYWRIGHT_ORCHESTRATOR_GROUPING).toBe(Grouping.Test);
+    });
+
+    it("passes the shard's own environment through", async () => {
+        vi.stubEnv('ORCHESTRATOR_TEST_VARIABLE', 'kept');
+        onTestFinished(() => {
+            vi.unstubAllEnvs();
+        });
+
+        const { run } = await runBatch([makeTestItem('foo')]);
+
+        expect(run.env.ORCHESTRATOR_TEST_VARIABLE).toBe('kept');
     });
 
     it('passes no browsers without a config file', async () => {
@@ -189,5 +210,17 @@ describe('BatchProcess — results', () => {
 
         expect(eventHandler.onExit).toHaveBeenCalledExactlyOnceWith(null, error);
         expect(existsSync(playwright.runs[0].args[1])).toBe(false);
+    });
+
+    it('saves the tests as failed and rethrows when the test list cannot be written', async () => {
+        const error = new Error('disk full');
+        vi.mocked(writeFile).mockRejectedValueOnce(error);
+        const playwright = makePlaywrightCli();
+        const eventHandler = makeEventHandler();
+
+        await expect(runBatch([makeTestItem('foo')], { playwright, eventHandler })).rejects.toBe(error);
+
+        expect(playwright.runs).toEqual([]);
+        expect(eventHandler.onExit).toHaveBeenCalledExactlyOnceWith(null, error);
     });
 });

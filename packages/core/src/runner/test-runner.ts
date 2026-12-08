@@ -11,7 +11,7 @@ import { BrowserManager } from './browser-manager.js';
 import { WebServerManager } from './web-server-manager.js';
 import { GlobalSetupManager } from './global-setup-manager.js';
 import { SYMBOLS } from '../symbols.js';
-import { playwrightVersion, type PlaywrightCli } from '../helpers/run-playwright.js';
+import { playwrightVersion, type PlaywrightCli } from '../helpers/playwright-cli.js';
 import { BatchProcess } from './batch-process.js';
 import { cliVersion } from '../commands/version.js';
 import { registerOnExit, registerOnInterrupt } from '../helpers/register-on-exit.js';

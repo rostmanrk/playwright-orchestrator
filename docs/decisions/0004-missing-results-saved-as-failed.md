@@ -30,7 +30,7 @@ Before commit 1ecf478 the tests of such a batch were never saved. The commit mes
 
 The saved duration of a test with no results at all is its scheduled estimate (`test.ema`) and not `0`. A zero would pull its EMA towards zero with every missed run and move the test toward the end of the queue ([0001](0001-ema-longest-first-with-failure-weight.md)). A test with some results saves their summed duration.
 
-When Playwright cannot be started, `PlaywrightCli.run` rejects, and [batch-process.ts](../../packages/core/src/runner/batch-process.ts) calls `onExit(null, error)` before rethrowing, so the same path saves every test of the batch as failed.
+When the test-list file cannot be written or Playwright cannot be started (`PlaywrightCli.run` rejects), [batch-process.ts](../../packages/core/src/runner/batch-process.ts) calls `onExit(null, error)` before rethrowing, so the same path saves every test of the batch as failed.
 
 The runner does not trust the exit code to tell it whether the tests ran. It trusts the count of reported results.
 

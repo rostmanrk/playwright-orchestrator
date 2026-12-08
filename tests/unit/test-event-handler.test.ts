@@ -170,4 +170,16 @@ describe('PlaywrightTestEventHandler — exit', () => {
 
         await expect(batchRun(reporter)).rejects.toBe(saveError);
     });
+
+    it('fails the batch with the save error when Playwright did not start and a result cannot be saved', async () => {
+        const { handler, adapter, reporter } = makeHandler();
+        vi.spyOn(reporter, 'error').mockImplementation(() => {});
+        const saveError = new Error('storage down');
+        vi.mocked(adapter.recordTestResult).mockRejectedValue(saveError);
+        const { onExit } = handler.init([makeTestItem('foo')], makeHandlerConfig(), 'Batch 1');
+
+        await expect(onExit(null, new Error('spawn failed'))).rejects.toBe(saveError);
+
+        await expect(batchRun(reporter)).rejects.toBe(saveError);
+    });
 });

@@ -8,7 +8,7 @@ import { SYMBOLS } from '../symbols.js';
 import { pick } from '../helpers/pick.js';
 import { BatchMode, Grouping } from '../types/adapters.js';
 import { PlaywrightRunInfoLoader } from '../adapters/playwright-run-info-loader.js';
-import { NodePlaywrightCli, type PlaywrightCli } from '../helpers/run-playwright.js';
+import { NodePlaywrightCli, type PlaywrightCli } from '../helpers/playwright-cli.js';
 
 export default async () => {
     const command = program

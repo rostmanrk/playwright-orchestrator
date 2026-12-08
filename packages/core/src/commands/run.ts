@@ -11,7 +11,7 @@ import { GlobalSetupManager } from '../runner/global-setup-manager.js';
 import { BrowserManager } from '../runner/browser-manager.js';
 import { TestExecutionReporter } from '../runner/test-execution-reporter.js';
 import { PlaywrightConfigLoader } from '../helpers/playwright-config.js';
-import { NodePlaywrightCli, type PlaywrightCli } from '../helpers/run-playwright.js';
+import { NodePlaywrightCli, type PlaywrightCli } from '../helpers/playwright-cli.js';
 import { BatchProcess } from '../runner/batch-process.js';
 import { Container } from 'inversify';
 import * as uuid from 'uuid';

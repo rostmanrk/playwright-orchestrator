@@ -31,7 +31,7 @@ IDs must be unique within a run. `create` fails with an error naming both tests 
 5. One `--project` for each distinct project in the batch.
 6. `--config` with the temporary config, when the run has a config file.
 
-The process is started by `PlaywrightCli` in [run-playwright.ts](../../packages/core/src/helpers/run-playwright.ts), which runs Playwright's own `cli.js` with `process.execPath`.
+The process is started by `PlaywrightCli` in [playwright-cli.ts](../../packages/core/src/helpers/playwright-cli.ts), which runs Playwright's own `cli.js` with `process.execPath`.
 
 ## `--test-list` (Playwright 1.56 and later)
 

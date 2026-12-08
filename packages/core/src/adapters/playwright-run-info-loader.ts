@@ -1,7 +1,7 @@
 import { inject, injectable } from 'inversify';
 import type { RunInfoLoader } from './run-info-loader.js';
 import type { ReporterTestRunInfo } from '../types/test-info.js';
-import type { PlaywrightCli } from '../helpers/run-playwright.js';
+import type { PlaywrightCli } from '../helpers/playwright-cli.js';
 import { SYMBOLS } from '../symbols.js';
 
 @injectable()

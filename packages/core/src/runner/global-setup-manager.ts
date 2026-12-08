@@ -4,7 +4,7 @@ import type { Project } from '../types/test-info.js';
 import { SYMBOLS } from '../symbols.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
 import { loadGlobalHookFn, PlaywrightConfigLoader, type PlaywrightConfig } from '../helpers/playwright-config.js';
-import type { PlaywrightCli } from '../helpers/run-playwright.js';
+import type { PlaywrightCli } from '../helpers/playwright-cli.js';
 
 @injectable()
 export class GlobalSetupManager {

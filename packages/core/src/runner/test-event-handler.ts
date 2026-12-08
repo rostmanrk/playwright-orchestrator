@@ -12,7 +12,7 @@ type HandlerResult = {
     onData: (data: any, isError: boolean) => void;
     /**
      * Saves the batch's results, then marks the batch failed when `error` is given or a test did not report,
-     * and passed otherwise. `exitCode` is `null` when Playwright did not start or was killed.
+     * and passed otherwise. `exitCode` is `null` when Playwright did not exit normally.
      */
     onExit: (exitCode: number | null, error?: unknown) => Promise<void>;
 };
@@ -77,7 +77,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
                     this.batchResolver.success();
                 }
             } catch (saveError) {
-                this.batchResolver.fail(error ?? saveError);
+                this.batchResolver.fail(saveError);
                 throw saveError;
             }
         };

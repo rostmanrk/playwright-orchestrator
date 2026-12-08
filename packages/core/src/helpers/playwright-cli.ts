@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const req = createRequire(join(process.cwd(), 'package.json'));
-const playwrightCli = join(dirname(req.resolve('@playwright/test/package.json')), 'cli.js');
+const playwrightCliPath = join(dirname(req.resolve('@playwright/test/package.json')), 'cli.js');
 
 export const playwrightVersion = (req('@playwright/test/package.json') as { version: string }).version;
 
@@ -33,7 +33,7 @@ export class NodePlaywrightCli implements PlaywrightCli {
     ): Promise<number | null> {
         if (signal?.aborted) return Promise.resolve(null);
         return new Promise((resolve, reject) => {
-            const proc = spawn(process.execPath, [playwrightCli, 'test', ...args], {
+            const proc = spawn(process.execPath, [playwrightCliPath, 'test', ...args], {
                 env: env ?? process.env,
                 stdio: ['ignore', onLine ? 'pipe' : 'ignore', onLine ? 'pipe' : 'ignore'],
             });

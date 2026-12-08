@@ -6,7 +6,7 @@ import * as uuid from 'uuid';
 import { inject, injectable } from 'inversify';
 import type { TestItem, TestRunConfig, TestRunContext } from '../types/adapters.js';
 import { SYMBOLS } from '../symbols.js';
-import type { PlaywrightCli } from '../helpers/run-playwright.js';
+import type { PlaywrightCli } from '../helpers/playwright-cli.js';
 import type { TestEventHandlerFactory } from './test-event-handler.js';
 import { registerOnExit } from '../helpers/register-on-exit.js';
 import { buildTestList, canSelectWithTestList } from '../helpers/test-list.js';
@@ -64,7 +64,7 @@ export class BatchProcess {
                 signal,
             );
         } catch (err) {
-            // Playwright never started: save the batch's tests as failed
+            // The test list could not be written or Playwright did not start: save the batch's tests as failed
             await onExit(null, err);
             throw err;
         } finally {
