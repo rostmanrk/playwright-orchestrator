@@ -89,9 +89,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/e2e-setup
-      - name: Start web server
-        shell: bash
-        run: npx --yes http-server ./e2e/web-server-simulation -p 4321 --silent &
       - name: Run tests
         run: pnpm exec vitest run --pool=threads --maxWorkers=1 file.test.ts
 
