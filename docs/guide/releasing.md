@@ -9,7 +9,7 @@ Releases are made by [release-please](https://github.com/googleapis/release-plea
 ## How a release happens
 
 1. Pull requests are merged to `main`. Their commits follow [Conventional Commits](https://www.conventionalcommits.org/).
-2. On every push to `main`, release-please updates one open pull request titled `chore: release <version>`. It bumps the version in the root and every `packages/*/package.json`, and adds the new commits to `CHANGELOG.md`.
+2. On every push to `main`, release-please updates one open pull request titled `chore: release <version>`. It bumps the version in the root and every `packages/*/package.json`, and adds the new commits to `CHANGELOG.md`, which the [changelog](../changelog.md) page shows.
 3. Merging that pull request creates the `v<version>` tag and the GitHub release.
 4. The same `publish.yml` run then publishes every package to npm from the tag, and calls `docs.yml` to deploy this site from it.
 

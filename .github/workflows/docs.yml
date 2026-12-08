@@ -5,6 +5,7 @@ on:
     paths:
       - "docs/**"
       - "README.md"
+      - "CHANGELOG.md"
       - "package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/docs.yml"

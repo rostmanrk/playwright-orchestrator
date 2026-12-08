@@ -49,6 +49,7 @@ export default defineConfig({
         nav: [
             { text: 'Guide', link: '/guide/getting-started' },
             { text: 'Developers', link: '/developers' },
+            { text: 'Changelog', link: '/changelog' },
         ],
         sidebar: [
             {
@@ -73,6 +74,7 @@ export default defineConfig({
                     },
                     { text: 'Commands and options', link: '/guide/cli' },
                     { text: 'Migration guide', link: '/guide/migration' },
+                    { text: 'Changelog', link: '/changelog' },
                     { text: 'Releasing', link: '/guide/releasing' },
                 ],
             },
