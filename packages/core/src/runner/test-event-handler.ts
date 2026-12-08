@@ -1,11 +1,12 @@
 import { inject, injectable } from 'inversify';
 import type { TestItem, TestRunConfig, TestRunContext } from '../types/adapters.js';
-import { TestInfoResult, TestReportEvent } from '../types/reporter.js';
+import type { TestReportEvent } from '../types/reporter.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
 import type { Adapter } from '../adapters/adapter.js';
 import { recordResult } from '../adapters/result-recording.js';
 import { SYMBOLS } from '../symbols.js';
-import { Project, TestStatus } from '../types/test-info.js';
+import { type Project, TestStatus } from '../types/test-info.js';
+import { BatchOutcome, type BatchEntryOutcome } from './batch-outcome.js';
 
 type HandlerResult = {
     onData: (data: any, isError: boolean) => void;
@@ -26,14 +27,9 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
     private readonly testResolvers: Map<string, Resolver> = new Map();
     private readonly childResolvers: Map<string, Resolver> = new Map();
     private readonly batchResolver: Resolver = { success: () => {}, fail: () => {} };
-    private readonly testResults: Map<string, TestInfoResult[]> = new Map();
-    private readonly childIdsByTest = new Map<string, Set<string>>();
-    private tests: TestItem[] = [];
-    private testMapping: Map<string, TestItem> = new Map();
-    private expectedRunCounts: Map<string, number> = new Map();
     private projects: Map<string, Project> = new Map();
+    private outcome!: BatchOutcome;
     private config!: TestRunConfig;
-    private batchName!: string;
 
     constructor(
         @inject(SYMBOLS.RunContext) private readonly runContext: TestRunContext,
@@ -43,7 +39,12 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
 
     public init(tests: TestItem[], config: TestRunConfig, batchName: string) {
         this.config = config;
-        this.initTests(tests, config, batchName);
+        this.outcome = new BatchOutcome(tests, config.projects);
+        this.projects = new Map(config.projects.map((project) => [project.name, project]));
+        this.reporter.addBatch(batchName, this.createBatchResolver());
+        for (const test of tests) {
+            this.reporter.addGroup(batchName, test, this.createTestPromise(test.testId));
+        }
 
         const onData = (data: any, isError: boolean) => {
             let event: TestReportEvent;
@@ -62,70 +63,23 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
             }
         };
 
-        // Status is final only at exit (docs/decisions/0003)
         const onExit = async (exitCode: number | null) => {
-            let allReported = true;
-            await Promise.all(
-                this.tests.map(async (test) => {
-                    const results = this.testResults.get(test.testId) ?? [];
-                    const reportedRuns = new Set(results.map((result) => result.childId)).size;
-                    let status: TestStatus;
-                    if (reportedRuns < this.expectedRunCounts.get(test.testId)!) {
-                        allReported = false;
-                        this.failUnreportedTest(test, exitCode);
-                        status = TestStatus.Failed;
-                    } else {
-                        status = this.computeStatus(results);
-                    }
-                    await this.saveTestResult(test, results, status);
-                    const { success, fail } = this.testResolvers.get(test.testId)!;
-                    if (status === TestStatus.Passed) {
-                        success();
-                    } else {
-                        fail();
-                    }
-                }),
-            );
-            return allReported;
+            const outcomes = this.outcome.finish();
+            await Promise.all(outcomes.map((outcome) => this.completeTest(outcome, exitCode)));
+            return outcomes.every(({ unreported }) => !unreported);
         };
 
         return { onData, onExit, batchResolver: this.batchResolver };
     }
 
-    private extractChildData(event: TestReportEvent, test: TestItem) {
-        const {
-            test: { titlePath, repeatEachIndex },
-            result: { retry },
-            project,
-        } = event;
-        // An array, since titles may contain the ' > ' used to join them for display
-        const childId = JSON.stringify([test.testId, project, repeatEachIndex, ...titlePath]);
-        let displayName = `[${project}] ${test.meta.file} > ${titlePath.join(' > ')}`;
-        const repeatEach = this.projects.get(project)?.repeatEach ?? 1;
-        if (repeatEach > 1) {
-            displayName += ` (${repeatEachIndex + 1}/${repeatEach})`;
-        }
-        if (retry > 0) {
-            displayName += ` (retry: ${retry})`;
-        }
-        return { childId, displayName };
-    }
-
     private handleBegin(event: TestReportEvent) {
-        const {
-            test: { testId: eventTestId },
-        } = event;
-        const test = this.testMapping.get(eventTestId);
-        if (!test) {
-            this.reporter.error(`Test with id ${eventTestId} not found.`);
+        const child = this.outcome.begin(event);
+        if (!child) {
+            this.reporter.error(`Test with id ${event.test.testId} not found.`);
             return;
         }
-        const { childId, displayName } = this.extractChildData(event, test);
-        if (!this.testResolvers.has(test.testId)) {
-            this.reporter.addGroup(this.batchName, test, this.createTestPromise(test.testId));
-        }
-        if (!this.childIdsByTest.has(test.testId)) this.childIdsByTest.set(test.testId, new Set());
-        this.childIdsByTest.get(test.testId)!.add(childId);
+        const { test, childId } = child;
+        const displayName = this.displayName(event, test);
         if (!this.childResolvers.has(childId)) {
             this.reporter.addTest(test, childId, displayName, this.createChildPromise(childId));
         } else {
@@ -134,49 +88,54 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
     }
 
     private handleEnd(event: TestReportEvent) {
+        const child = this.outcome.end(event);
+        if (!child?.settled) return;
+        const childResolver = this.childResolvers.get(child.childId);
+        if (childResolver) {
+            child.settled.ok ? childResolver.success() : childResolver.fail();
+        }
+    }
+
+    private displayName(event: TestReportEvent, test: TestItem) {
         const {
-            test: { testId: eventTestId, ok, retries, repeatEachIndex },
-            result: { duration, status, retry, error },
+            test: { titlePath, repeatEachIndex },
+            result: { retry },
             project,
         } = event;
-        const test = this.testMapping.get(eventTestId);
-        if (!test) return;
-        const { childId } = this.extractChildData(event, test);
+        let displayName = `[${project}] ${test.meta.file} > ${titlePath.join(' > ')}`;
+        const repeatEach = this.projects.get(project)?.repeatEach ?? 1;
+        if (repeatEach > 1) {
+            displayName += ` (${repeatEachIndex + 1}/${repeatEach})`;
+        }
+        if (retry > 0) {
+            displayName += ` (retry: ${retry})`;
+        }
+        return displayName;
+    }
 
-        if (ok || retries === retry) {
-            const childResolver = this.childResolvers.get(childId);
-            if (childResolver) {
-                ok ? childResolver.success() : childResolver.fail();
+    private async completeTest(
+        { test, status, duration, unreported, childIds }: BatchEntryOutcome,
+        exitCode: number | null,
+    ) {
+        if (unreported) {
+            this.reporter.error(
+                `Test ${test.testId} did not report a result before Playwright exited with code ${exitCode}. Marking it as failed.`,
+            );
+            for (const childId of childIds) {
+                this.childResolvers.get(childId)?.fail();
             }
         }
-        if (!this.testResults.has(test.testId)) this.testResults.set(test.testId, []);
-        this.testResults
-            .get(test.testId)!
-            .push({ duration, status, retry, error, ok, repeatEachIndex, project, childId });
-    }
-
-    private failUnreportedTest(test: TestItem, exitCode: number | null) {
-        this.reporter.error(
-            `Test ${test.testId} did not report a result before Playwright exited with code ${exitCode}. Marking it as failed.`,
+        const item = { status, duration, updated: Date.now() };
+        const { historyWindow } = this.config.options;
+        await this.adapter.recordTestResult(this.runContext.runId, test, (testHistory) =>
+            recordResult(testHistory, item, historyWindow, test),
         );
-        for (const childId of this.childIdsByTest.get(test.testId) ?? []) {
-            this.childResolvers.get(childId)?.fail();
+        const { success, fail } = this.testResolvers.get(test.testId)!;
+        if (status === TestStatus.Passed) {
+            success();
+        } else {
+            fail();
         }
-    }
-
-    /** Serial groups report children skipped after a failure as ok, so every child's last result counts */
-    private computeStatus(results: TestInfoResult[]): TestStatus {
-        const lastByRun = new Map<string, Map<number, Map<string, TestInfoResult>>>();
-        for (const result of results) {
-            if (!lastByRun.has(result.project)) lastByRun.set(result.project, new Map());
-            const byRepeat = lastByRun.get(result.project)!;
-            if (!byRepeat.has(result.repeatEachIndex)) byRepeat.set(result.repeatEachIndex, new Map());
-            byRepeat.get(result.repeatEachIndex)!.set(result.childId, result);
-        }
-        const passed = [...lastByRun.values()].every((byRepeat) =>
-            [...byRepeat.values()].some((lastByChild) => [...lastByChild.values()].every((result) => result.ok)),
-        );
-        return passed ? TestStatus.Passed : TestStatus.Failed;
     }
 
     private createBatchResolver() {
@@ -195,34 +154,4 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
         new Promise<void>((resolve, reject) => {
             this.childResolvers.set(id, { success: resolve, fail: reject });
         });
-
-    private initTests(tests: TestItem[], config: TestRunConfig, batchName: string) {
-        this.batchName = batchName;
-        this.tests = tests;
-        this.reporter.addBatch(batchName, this.createBatchResolver());
-        for (const project of config.projects) {
-            this.projects.set(project.name, project);
-        }
-        for (const test of tests) {
-            this.testMapping.set(test.testId, test);
-            for (const project of test.meta.projects) {
-                const value = this.expectedRunCounts.get(test.testId) ?? 0;
-                this.expectedRunCounts.set(
-                    test.testId,
-                    value + (test.meta.children?.length ?? 1) * this.projects.get(project)!.repeatEach,
-                );
-            }
-            this.reporter.addGroup(batchName, test, this.createTestPromise(test.testId));
-        }
-    }
-
-    private async saveTestResult(test: TestItem, results: TestInfoResult[], status: TestStatus) {
-        // No results: keep the estimate so EMA isn't dragged to 0
-        const duration = results.length > 0 ? results.reduce((acc, r) => acc + r.duration, 0) : test.ema;
-        const item = { status, duration, updated: Date.now() };
-        const { historyWindow } = this.config.options;
-        await this.adapter.recordTestResult(this.runContext.runId, test, (testHistory) =>
-            recordResult(testHistory, item, historyWindow, test),
-        );
-    }
 }

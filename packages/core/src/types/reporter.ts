@@ -38,21 +38,21 @@ export interface TestInfoResult extends BaseTestResult {
 
 export type TestReportResultMap = Record<string, { case: TestCase; result: TestResult }[]>;
 
-export const TestCaseKeys: readonly (keyof TestCase)[] = [
+export const TestCaseKeys = [
     'annotations',
     'repeatEachIndex',
     'title',
     'retries',
     'tags',
     'timeout',
-] as const;
-export const TestResultKeys: readonly (keyof TestResult)[] = ['status', 'error', 'duration', 'retry'] as const;
-export const TestLocationKeys: readonly (keyof TestCase['location'])[] = ['line', 'column'] as const;
+] as const satisfies readonly (keyof TestCase)[];
+export const TestResultKeys = ['status', 'error', 'duration', 'retry'] as const satisfies readonly (keyof TestResult)[];
+export const TestLocationKeys = ['line', 'column'] as const satisfies readonly (keyof TestCase['location'])[];
 
 export interface TestReportEvent {
     type: 'begin' | 'end' | 'stepBegin';
     project: string;
-    test: Omit<Pick<TestCase, (typeof TestCaseKeys)[number]>, 'ok' | 'titlePath'> & {
+    test: Pick<TestCase, (typeof TestCaseKeys)[number]> & {
         location: Pick<TestCase['location'], (typeof TestLocationKeys)[number]>;
         testId: string;
         /** Describe titles followed by the test title */

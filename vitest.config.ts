@@ -53,7 +53,13 @@ export default defineConfig({
             {
                 extends: true,
                 // These start a database container and run whole test runs across shards
-                test: { name: 'e2e', include: ['tests/e2e/**/*.test.ts'], testTimeout: 120_000, hookTimeout: 60_000 },
+                test: {
+                    name: 'e2e',
+                    include: ['tests/e2e/**/*.test.ts'],
+                    globalSetup: ['tests/utils/web-server.ts'],
+                    testTimeout: 120_000,
+                    hookTimeout: 60_000,
+                },
             },
         ],
     },

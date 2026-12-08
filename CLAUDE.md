@@ -8,7 +8,7 @@ Playwright Orchestrator is a CLI that splits Playwright tests across shards and 
 pnpm install          # Install dependencies
 pnpm build            # Clean build (no source maps)
 pnpm watch            # Watch mode compilation
-pnpm typecheck        # tsc -b over packages/* (also emits dist)
+pnpm typecheck        # tsc -b over packages/* (also emits dist), then tests, e2e and root configs
 pnpm lint             # ESLint with type-aware rules
 pnpm format:check     # Prettier check (pnpm format to fix)
 
@@ -22,10 +22,8 @@ npx vitest run tests/unit/result-recording.test.ts
 
 # E2E tests auto-setup their own database — no manual DB startup needed
 # For core changes, running one storage adapter's e2e test is sufficient.
-# E2E tests need the web server on port 4321 (pnpm test:e2e starts it): when two shards
-# start their own, one fails to bind or stops the server while the other still uses it.
-npx --yes http-server ./e2e/web-server-simulation -p 4321 --silent & SERVER_PID=$!
-npx vitest run tests/e2e/pg.test.ts --maxWorkers=1; kill $SERVER_PID
+# The e2e project's globalSetup serves the web server on port 4321 before any test starts
+npx vitest run tests/e2e/pg.test.ts --maxWorkers=1
 ```
 
 ### Before calling a change done

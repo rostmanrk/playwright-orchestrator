@@ -41,7 +41,7 @@ The adapters are described in [adapters.md](adapters.md).
 5. [GlobalSetupManager](../../packages/core/src/runner/global-setup-manager.ts) runs global setup and the setup projects. Its teardown runs even if setup fails part way.
 6. The batch loop ([batch-loop.ts](../../packages/core/src/runner/batch-loop.ts)) claims batches while a worker slot is free. The batch handler (`--batch-mode`) claims tests through the `ShardHandler`. See [scheduling.md](scheduling.md).
 7. For each batch, [run-playwright.ts](../../packages/core/src/helpers/run-playwright.ts) spawns `playwright test` with `--workers 1` and two reporters: `blob` and [test-result-reporter](../../packages/core/src/playwright-tools/test-result-reporter.ts). The reporter prints one JSON line per test begin and end.
-8. [TestEventHandler](../../packages/core/src/runner/test-event-handler.ts) parses the lines. When Playwright exits, it decides each test's status and saves the results through the adapter. See [test-status.md](test-status.md).
+8. [TestEventHandler](../../packages/core/src/runner/test-event-handler.ts) parses the lines and feeds them to [BatchOutcome](../../packages/core/src/runner/batch-outcome.ts). When Playwright exits, the batch outcome decides each test's status and the handler saves the results through the adapter. See [test-status.md](test-status.md).
 9. After the loop, teardown runs, the summary is printed and `finishShard` marks the run finished.
 
 Running `run` on a finished run starts a repeat run: failed tests, tests whose shard died, and tests never claimed go back on the queue.

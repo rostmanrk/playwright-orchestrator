@@ -4,17 +4,17 @@ description: "How the pass or fail status and the duration of a test or serial g
 
 # Test status
 
-Each queue entry ends a run as `Passed` or `Failed` ([TestStatus](../../packages/core/src/types/test-info.ts)). An entry is a test, or a serial group, which Playwright reports as several tests. The decision is made by `PlaywrightTestEventHandler` in [test-event-handler.ts](../../packages/core/src/runner/test-event-handler.ts), fed by [test-result-reporter.ts](../../packages/core/src/playwright-tools/test-result-reporter.ts).
+Each queue entry ends a run as `Passed` or `Failed` ([TestStatus](../../packages/core/src/types/test-info.ts)). An entry is a test, or a serial group, which Playwright reports as several tests. The decision is made by the batch outcome module, [batch-outcome.ts](../../packages/core/src/runner/batch-outcome.ts). `PlaywrightTestEventHandler` in [test-event-handler.ts](../../packages/core/src/runner/test-event-handler.ts) feeds it the events of [test-result-reporter.ts](../../packages/core/src/playwright-tools/test-result-reporter.ts).
 
 ## Events
 
 The reporter runs inside the Playwright process. For every `onTestBegin` and `onTestEnd` it prints one JSON line ([TestReportEvent](../../packages/core/src/types/reporter.ts)) with the project, the test's ID, the Playwright `ok` value and the result (`status`, `duration`, `retry`, `error`). The runner reads the lines from Playwright's stdout. Lines on stderr are ignored, and a line that does not parse is reported as an error.
 
-The event handler keeps, for every entry in the batch, the list of results it received. Each result is tagged with a `childId`: one Playwright test within the entry, built from the entry's test ID, the project, the repeat index and the test's title path (describe titles and title, which the reporter sends). The key is unique within the batch, since child resolvers are shared by all entries of the batch. `retry` tells attempts of the same child apart.
+The batch outcome keeps, for every entry in the batch, the list of results it received. Each result is tagged with a `childId`: one Playwright test within the entry, built from the entry's test ID, the project, the repeat index and the test's title path (describe titles and title, which the reporter sends). The key is unique within the batch, since the event handler's child resolvers are shared by all entries of the batch. `retry` tells attempts of the same child apart.
 
 ## Status is decided when Playwright exits
 
-Results are only final when the Playwright process exits. A serial group reports the tests after a failure as skipped, and Playwright can still retry the group afterwards. A status taken from a single event could therefore be wrong. The handler only collects events while Playwright runs, shows progress from them, and decides and saves the status of every test in the batch in `onExit`. See [ADR 0003](../decisions/0003-status-from-every-childs-last-result.md).
+Results are only final when the Playwright process exits. A serial group reports the tests after a failure as skipped, and Playwright can still retry the group afterwards. A status taken from a single event could therefore be wrong. While Playwright runs, the batch outcome only collects events and the event handler shows progress from them. In `onExit` the handler asks the batch outcome for the status of every test in the batch (`finish`) and saves it. See [ADR 0003](../decisions/0003-status-from-every-childs-last-result.md).
 
 ## The pass rule
 
@@ -36,7 +36,7 @@ passed = for every project:
 
 ## Tests that did not report
 
-For every entry the handler computes how many child runs it expects: the number of children (1 for a plain test) times `repeatEach`, summed over the entry's projects. If fewer distinct child runs reported a result when Playwright exited, the entry is saved as failed. This covers a crash, a killed worker, a config error, and the case where `--test-list` or `--grep` matched nothing, which Playwright reports as success.
+For every entry the batch outcome computes how many child runs it expects: the number of children (1 for a plain test) times `repeatEach`, summed over the entry's projects. If fewer distinct child runs reported a result when Playwright exited, the entry is saved as failed. This covers a crash, a killed worker, a config error, and the case where `--test-list` or `--grep` matched nothing, which Playwright reports as success.
 
 The effects:
 
