@@ -11,6 +11,8 @@ import { GlobalSetupManager } from '../runner/global-setup-manager.js';
 import { BrowserManager } from '../runner/browser-manager.js';
 import { TestExecutionReporter } from '../runner/test-execution-reporter.js';
 import { PlaywrightConfigLoader } from '../helpers/playwright-config.js';
+import { NodePlaywrightCli, type PlaywrightCli } from '../helpers/run-playwright.js';
+import { BatchProcess } from '../runner/batch-process.js';
 import { Container } from 'inversify';
 import * as uuid from 'uuid';
 import { DEFAULT_HEARTBEAT_INTERVAL, DEFAULT_HEARTBEAT_TIMEOUT } from '../helpers/claim.js';
@@ -89,6 +91,8 @@ function registerServices(container: Container) {
     container.bind(SYMBOLS.WebServerManager).to(WebServerManager).inSingletonScope();
     container.bind(SYMBOLS.GlobalSetupManager).to(GlobalSetupManager).inSingletonScope();
     container.bind(SYMBOLS.PlaywrightConfigLoader).to(PlaywrightConfigLoader).inSingletonScope();
+    container.bind<PlaywrightCli>(SYMBOLS.PlaywrightCli).to(NodePlaywrightCli).inSingletonScope();
+    container.bind<BatchProcess>(SYMBOLS.BatchProcess).to(BatchProcess).inSingletonScope();
 
     container.bind<TestRunner>(SYMBOLS.TestRunner).to(TestRunner);
 }

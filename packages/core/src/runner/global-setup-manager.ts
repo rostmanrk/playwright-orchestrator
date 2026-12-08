@@ -4,7 +4,7 @@ import type { Project } from '../types/test-info.js';
 import { SYMBOLS } from '../symbols.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
 import { loadGlobalHookFn, PlaywrightConfigLoader, type PlaywrightConfig } from '../helpers/playwright-config.js';
-import { runPlaywright } from '../helpers/run-playwright.js';
+import type { PlaywrightCli } from '../helpers/run-playwright.js';
 
 @injectable()
 export class GlobalSetupManager {
@@ -14,6 +14,7 @@ export class GlobalSetupManager {
     constructor(
         @inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter,
         @inject(SYMBOLS.PlaywrightConfigLoader) private readonly configLoader: PlaywrightConfigLoader,
+        @inject(SYMBOLS.PlaywrightCli) private readonly playwrightCli: PlaywrightCli,
     ) {}
 
     async runSetup(config: TestRunConfig, browsers: Record<string, string>): Promise<void> {
@@ -77,7 +78,7 @@ export class GlobalSetupManager {
         if (config.configFile) {
             args.push('--config', config.configFile);
         }
-        const code = await runPlaywright(args, undefined, {
+        const code = await this.playwrightCli.run(args, undefined, {
             ...process.env,
             ...(config.configFile && {
                 PLAYWRIGHT_ORCHESTRATOR_BROWSERS: JSON.stringify(browsers),

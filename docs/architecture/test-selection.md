@@ -22,7 +22,7 @@ IDs must be unique within a run. `create` fails with an error naming both tests 
 
 ## Building the Playwright arguments
 
-`TestRunner.runTestBatch` and `buildParams` in [test-runner.ts](../../packages/core/src/runner/test-runner.ts) build the argument list in this order:
+`BatchProcess.run` and `buildArgs` in [batch-process.ts](../../packages/core/src/runner/batch-process.ts) build the argument list in this order:
 
 1. The selection (`--test-list <file>` or `--grep <pattern>`).
 2. The Playwright arguments saved by `create` (`config.args`).
@@ -31,11 +31,11 @@ IDs must be unique within a run. `create` fails with an error naming both tests 
 5. One `--project` for each distinct project in the batch.
 6. `--config` with the temporary config, when the run has a config file.
 
-The process is started by [run-playwright.ts](../../packages/core/src/helpers/run-playwright.ts), which runs Playwright's own `cli.js` with `process.execPath`.
+The process is started by `PlaywrightCli` in [run-playwright.ts](../../packages/core/src/helpers/run-playwright.ts), which runs Playwright's own `cli.js` with `process.execPath`.
 
 ## `--test-list` (Playwright 1.56 and later)
 
-`supportsTestList()` compares the installed Playwright version with 1.56. When it is supported and the batch allows it, [test-list.ts](../../packages/core/src/helpers/test-list.ts) writes a temporary file in the system temp directory with one line for each test and project:
+`PlaywrightCli.supportsTestList` compares the installed Playwright version with 1.56. When it is supported and the batch allows it, [test-list.ts](../../packages/core/src/helpers/test-list.ts) writes a temporary file in the system temp directory with one line for each test and project:
 
 ```
 [chromium] › tests/login.spec.ts › Login › shows an error

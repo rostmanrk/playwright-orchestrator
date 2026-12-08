@@ -1,14 +1,17 @@
-import { injectable } from 'inversify';
+import { inject, injectable } from 'inversify';
 import type { RunInfoLoader } from './run-info-loader.js';
 import type { ReporterTestRunInfo } from '../types/test-info.js';
-import { runPlaywright } from '../helpers/run-playwright.js';
+import type { PlaywrightCli } from '../helpers/run-playwright.js';
+import { SYMBOLS } from '../symbols.js';
 
 @injectable()
 export class PlaywrightRunInfoLoader implements RunInfoLoader {
+    constructor(@inject(SYMBOLS.PlaywrightCli) private readonly playwrightCli: PlaywrightCli) {}
+
     async load(args: string[]): Promise<ReporterTestRunInfo> {
         let parsedRunInfo: ReporterTestRunInfo | null = null;
         let stdout = '';
-        await runPlaywright(
+        await this.playwrightCli.run(
             [...args, '--list', '--reporter', '@playwright-orchestrator/core/run-info-reporter'],
             (line, isError) => {
                 if (isError) {

@@ -21,9 +21,9 @@ Playwright 1.56 added `--test-list`, a file with one test per line. Playwright m
 
 ## Decision
 
-[selectTests](../../packages/core/src/runner/test-runner.ts) picks the selection for each batch:
+[selectTests](../../packages/core/src/runner/batch-process.ts) picks the selection for each batch:
 
-- When the installed Playwright is 1.56 or newer (`supportsTestList` in [run-playwright.ts](../../packages/core/src/helpers/run-playwright.ts)) and no test of the batch has `›` in its file or title path (`canSelectWithTestList`), the runner writes a temporary file with [buildTestList](../../packages/core/src/helpers/test-list.ts), one line `[project] › file › title...` for each test and project, and passes `--test-list`.
+- When the installed Playwright is 1.56 or newer (`PlaywrightCli.supportsTestList` in [run-playwright.ts](../../packages/core/src/helpers/run-playwright.ts)) and no test of the batch has `›` in its file or title path (`canSelectWithTestList`), the runner writes a temporary file with [buildTestList](../../packages/core/src/helpers/test-list.ts), one line `[project] › file › title...` for each test and project, and passes `--test-list`.
 - Otherwise it passes `--grep` with the patterns from [makeGrepPatterns](../../packages/core/src/helpers/regex.ts). Each pattern pins the project and the full title path, with an optional tag suffix. A serial group gets one pattern per child, and describes nested in the group may sit between the prefix and the child title.
 
 The fallback decision is per batch. A batch with a `›` title falls back to `--grep` while other batches still use `--test-list`.

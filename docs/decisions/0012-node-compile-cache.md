@@ -10,7 +10,7 @@ Date: 2026-12-06
 
 ## Context
 
-Every batch starts a new Playwright process ([test-runner.ts](../../packages/core/src/runner/test-runner.ts)), and with `--batch-mode off` that means one process for each test. Process startup is therefore a cost paid many times in a run, and the orchestrator CLI itself starts once for each shard.
+Every batch starts a new Playwright process ([batch-process.ts](../../packages/core/src/runner/batch-process.ts)), and with `--batch-mode off` that means one process for each test. Process startup is therefore a cost paid many times in a run, and the orchestrator CLI itself starts once for each shard.
 
 Node can cache the compiled code of loaded modules on disk (`module.enableCompileCache()`). Commit fc11055 enabled it for the CLI and for the Playwright processes, stating that it cuts their startup by about 20%. The user guide section [Faster startup with Node's compile cache](../guide/batching-and-grouping.md#faster-startup-with-node-s-compile-cache) gives the user-facing view.
 

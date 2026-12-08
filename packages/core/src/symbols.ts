@@ -14,4 +14,6 @@ export const SYMBOLS = {
     RunContext: Symbol.for('RunContext'),
     GlobalSetupManager: Symbol.for('GlobalSetupManager'),
     PlaywrightConfigLoader: Symbol.for('PlaywrightConfigLoader'),
+    PlaywrightCli: Symbol.for('PlaywrightCli'),
+    BatchProcess: Symbol.for('BatchProcess'),
 } as const;

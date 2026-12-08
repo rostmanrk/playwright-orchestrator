@@ -1,9 +1,8 @@
-import type { TestItem, TestRunConfig, TestRunContext } from '../types/adapters.js';
+import type { TestRunConfig, TestRunContext } from '../types/adapters.js';
 import { rm, writeFile } from 'node:fs/promises';
 import { rmSync } from 'node:fs';
 import { TestExecutionReporter } from './test-execution-reporter.js';
 import path from 'node:path';
-import { tmpdir } from 'node:os';
 import * as uuid from 'uuid';
 import { injectable, inject } from 'inversify';
 import type { ShardHandler } from '../adapters/shard-handler.js';
@@ -12,20 +11,17 @@ import { BrowserManager } from './browser-manager.js';
 import { WebServerManager } from './web-server-manager.js';
 import { GlobalSetupManager } from './global-setup-manager.js';
 import { SYMBOLS } from '../symbols.js';
-import { playwrightVersion, runPlaywright, supportsTestList } from '../helpers/run-playwright.js';
-import type { TestEventHandlerFactory } from './test-event-handler.js';
+import { playwrightVersion, type PlaywrightCli } from '../helpers/run-playwright.js';
+import { BatchProcess } from './batch-process.js';
 import { cliVersion } from '../commands/version.js';
 import { registerOnExit, registerOnInterrupt } from '../helpers/register-on-exit.js';
 import { PlaywrightConfigLoader } from '../helpers/playwright-config.js';
-import { buildTestList, canSelectWithTestList } from '../helpers/test-list.js';
-import { makeGrepPatterns } from '../helpers/regex.js';
 import { runBatches } from './batch-loop.js';
 import { startHeartbeat } from './heartbeat.js';
 
 @injectable()
 export class TestRunner {
     private cleanupFs = new Set<string>();
-    private readonly useTestList = supportsTestList();
     private readonly interruption = new AbortController();
 
     constructor(
@@ -36,7 +32,8 @@ export class TestRunner {
         @inject(SYMBOLS.GlobalSetupManager) private readonly globalSetupManager: GlobalSetupManager,
         @inject(SYMBOLS.BatchClaimer) private readonly batchClaimer: BatchClaimer,
         @inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter,
-        @inject(SYMBOLS.TestEventHandlerFactory) private readonly testEventHandlerFactory: TestEventHandlerFactory,
+        @inject(SYMBOLS.BatchProcess) private readonly batchProcess: BatchProcess,
+        @inject(SYMBOLS.PlaywrightCli) private readonly playwrightCli: PlaywrightCli,
         @inject(SYMBOLS.PlaywrightConfigLoader) private readonly configLoader: PlaywrightConfigLoader,
     ) {
         registerOnExit(() => {
@@ -54,7 +51,7 @@ export class TestRunner {
             process.exitCode = 1;
             return false;
         }
-        if (!this.useTestList) {
+        if (!this.playwrightCli.supportsTestList) {
             this.reporter.warn(
                 `Playwright ${playwrightVersion} is deprecated. Support for Playwright older than 1.56 will be removed in a future release. ` +
                     'Until then tests are selected with --grep, which is less exact than --test-list. Please upgrade Playwright.',
@@ -113,91 +110,14 @@ export class TestRunner {
             await runBatches({
                 workers: config.workers,
                 claimNextBatch: () => this.batchClaimer.claimNextBatch(config),
-                runBatch: (batch, batchNumber) => this.runTestBatch(batch, config, browsers, batchNumber),
+                runBatch: (batch, batchNumber) =>
+                    this.batchProcess.run(batch, batchNumber, { config, browsers, signal: this.interruption.signal }),
                 signal: this.interruption.signal,
                 reportError: (message) => this.reporter.error(message),
             });
         } finally {
             removeInterruptHandler();
         }
-    }
-
-    private async runTestBatch(
-        tests: TestItem[],
-        config: TestRunConfig,
-        browsers: Record<string, string>,
-        batchNumber: number,
-    ) {
-        const batchName = `Batch ${batchNumber}`;
-        const { onData, onExit, batchResolver } = this.testEventHandlerFactory(tests, config, batchName);
-
-        const batchId = uuid.v7();
-
-        const batchArtifact = path.relative(process.cwd(), `${this.runContext.outputFolder}/${batchId}.zip`);
-        const testListFile = path.join(tmpdir(), `playwright-orchestrator-${batchId}.test-list.txt`);
-        this.cleanupFs.add(testListFile);
-        try {
-            const selection = await this.selectTests(tests, testListFile);
-            const exitCode = await runPlaywright(
-                this.buildParams(tests, config, selection),
-                onData,
-                {
-                    ...process.env,
-                    PLAYWRIGHT_BLOB_OUTPUT_FILE: batchArtifact,
-                    ...(config.configFile && {
-                        PLAYWRIGHT_ORCHESTRATOR_BROWSERS: JSON.stringify(browsers),
-                    }),
-                    PLAYWRIGHT_ORCHESTRATOR_GROUPING: config.options.grouping,
-                },
-                this.interruption.signal,
-            ).catch(async (err) => {
-                // Playwright never started: save the batch's tests as failed
-                await onExit(null);
-                throw err;
-            });
-            const allReported = await onExit(exitCode);
-            if (allReported) {
-                batchResolver.success();
-            } else {
-                batchResolver.fail();
-            }
-        } catch (err) {
-            batchResolver.fail(err);
-            throw err;
-        } finally {
-            await rm(testListFile, { force: true });
-            this.cleanupFs.delete(testListFile);
-        }
-    }
-
-    /** Arguments that make Playwright run exactly the batch's tests */
-    private async selectTests(tests: TestItem[], testListFile: string): Promise<string[]> {
-        if (!this.useTestList || !canSelectWithTestList(tests)) {
-            return ['--grep', tests.flatMap(({ meta }) => makeGrepPatterns(meta)).join('|')];
-        }
-        await writeFile(testListFile, buildTestList(tests));
-        return ['--test-list', testListFile];
-    }
-
-    private buildParams(tests: TestItem[], config: TestRunConfig, selection: string[]): string[] {
-        const args = [];
-        const projects = new Set<string>();
-        for (const test of tests) {
-            for (const project of test.meta.projects) {
-                projects.add(project);
-            }
-        }
-        args.push(...selection);
-        args.push(...config.args);
-        args.push('--workers', '1');
-        args.push('--reporter', 'blob,@playwright-orchestrator/core/test-result-reporter');
-        for (const project of projects) {
-            args.push('--project', project);
-        }
-        if (config.configFile) {
-            args.push('--config', config.configFile);
-        }
-        return args;
     }
 
     private async createTempConfig(file: string | undefined): Promise<string | undefined> {
