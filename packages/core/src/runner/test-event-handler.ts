@@ -28,7 +28,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
     private readonly childResolvers: Map<string, Resolver> = new Map();
     private readonly batchResolver: Resolver = { success: () => {}, fail: () => {} };
     private projects: Map<string, Project> = new Map();
-    private outcome!: BatchOutcome;
+    private batchOutcome!: BatchOutcome;
     private config!: TestRunConfig;
 
     constructor(
@@ -39,7 +39,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
 
     public init(tests: TestItem[], config: TestRunConfig, batchName: string) {
         this.config = config;
-        this.outcome = new BatchOutcome(tests, config.projects);
+        this.batchOutcome = new BatchOutcome(tests, config.projects);
         this.projects = new Map(config.projects.map((project) => [project.name, project]));
         this.reporter.addBatch(batchName, this.createBatchResolver());
         for (const test of tests) {
@@ -64,8 +64,8 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
         };
 
         const onExit = async (exitCode: number | null) => {
-            const outcomes = this.outcome.finish();
-            await Promise.all(outcomes.map((outcome) => this.completeTest(outcome, exitCode)));
+            const outcomes = this.batchOutcome.finish();
+            await Promise.all(outcomes.map((entryOutcome) => this.completeTest(entryOutcome, exitCode)));
             return outcomes.every(({ unreported }) => !unreported);
         };
 
@@ -73,7 +73,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
     }
 
     private handleBegin(event: TestReportEvent) {
-        const child = this.outcome.begin(event);
+        const child = this.batchOutcome.begin(event);
         if (!child) {
             this.reporter.error(`Test with id ${event.test.testId} not found.`);
             return;
@@ -88,7 +88,7 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
     }
 
     private handleEnd(event: TestReportEvent) {
-        const child = this.outcome.end(event);
+        const child = this.batchOutcome.end(event);
         if (!child?.settled) return;
         const childResolver = this.childResolvers.get(child.childId);
         if (childResolver) {
@@ -125,10 +125,10 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
                 this.childResolvers.get(childId)?.fail();
             }
         }
-        const item = { status, duration, updated: Date.now() };
+        const historyItem = { status, duration, updated: Date.now() };
         const { historyWindow } = this.config.options;
         await this.adapter.recordTestResult(this.runContext.runId, test, (testHistory) =>
-            recordResult(testHistory, item, historyWindow, test),
+            recordResult(testHistory, historyItem, historyWindow, test),
         );
         const { success, fail } = this.testResolvers.get(test.testId)!;
         if (status === TestStatus.Passed) {
