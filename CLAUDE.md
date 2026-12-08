@@ -8,7 +8,7 @@ Playwright Orchestrator is a CLI that splits Playwright tests across shards and 
 pnpm install          # Install dependencies
 pnpm build            # Clean build (no source maps)
 pnpm watch            # Watch mode compilation
-pnpm typecheck        # tsc -b over packages/* (also emits dist)
+pnpm typecheck        # tsc -b over packages/* (also emits dist), then tests, e2e and root configs
 pnpm lint             # ESLint with type-aware rules
 pnpm format:check     # Prettier check (pnpm format to fix)
 

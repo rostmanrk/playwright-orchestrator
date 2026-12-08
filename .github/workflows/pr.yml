@@ -71,6 +71,8 @@ jobs:
       - uses: actions/checkout@v7
       # Builds the packages, which also type-checks them
       - uses: ./.github/actions/test-setup
+      - name: Type-check tests
+        run: pnpm exec tsc -p tsconfig.eslint.json
       - name: Lint
         run: pnpm lint
       - name: Check formatting
