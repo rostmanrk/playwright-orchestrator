@@ -96,5 +96,5 @@ The counters are stored in the run config (`remainingCount`, `remainingTime`) an
 
 The grouping affects claiming. The claim function that [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts) hands each policy works like this:
 
-- With `test` grouping, every claim calls `ShardHandler.getNextTest`, the globally next test. The project argument is ignored.
-- With `project` grouping, the first claim of a batch calls `getNextTest`. Every following claim calls `getNextTestByProject` with the project of the batch's first (or previous) test, so one batch contains tests of a single project. The adapter filters its queue by project (`meta.projects`), which is the less optimized query the [user guide](../guide/batching-and-grouping.md#grouping) mentions.
+- With `test` grouping, every claim calls `ShardHandler.claimNextTest()` without a project: the globally next test.
+- With `project` grouping, the first claim of a batch calls `claimNextTest()` without a project. Every following claim passes the project of the batch's first (or previous) test, so one batch contains tests of a single project. The adapter filters its queue by project (`meta.projects`), which is the less optimized query the [user guide](../guide/batching-and-grouping.md#grouping) mentions.

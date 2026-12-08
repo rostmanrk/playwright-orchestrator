@@ -39,17 +39,8 @@ export class MySQLShardHandler implements ShardHandler {
         this.testsTable = `${tableNamePrefix}_tests`;
     }
 
-    async getNextTest(_config: TestRunConfig): Promise<TestItem | undefined> {
+    async claimNextTest(project?: string): Promise<TestItem | undefined> {
         const { runId } = this.runContext;
-        return this.claimNextTest(runId);
-    }
-
-    async getNextTestByProject(project: string): Promise<TestItem | undefined> {
-        const { runId } = this.runContext;
-        return this.claimNextTest(runId, project);
-    }
-
-    private async claimNextTest(runId: string, project?: string): Promise<TestItem | undefined> {
         const projectFilter = project ? `AND JSON_CONTAINS(JSON_EXTRACT(meta, '$.projects'), JSON_QUOTE(?))` : '';
         const filterParams = project ? [project] : [];
         const client = await this.pool.getConnection();

@@ -74,9 +74,7 @@ export class BatchClaimer {
     /** `undefined` when the queue is empty */
     async claimNextBatch(config: TestRunConfig): Promise<TestItem[] | undefined> {
         const claim: ClaimTest = (project) =>
-            config.options.grouping === Grouping.Test || !project
-                ? this.shardHandler.getNextTest(config)
-                : this.shardHandler.getNextTestByProject(project);
+            this.shardHandler.claimNextTest(config.options.grouping === Grouping.Project ? project : undefined);
         const batch = await policies[config.options.batchMode](
             claim,
             () => this.shardHandler.getRemainingCounters(),

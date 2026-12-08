@@ -22,17 +22,8 @@ export class PgShardHandler implements ShardHandler {
         this.configTable = pg.escapeIdentifier(`${tableNamePrefix}_test_runs`);
         this.testsTable = pg.escapeIdentifier(`${tableNamePrefix}_tests`);
     }
-    async getNextTest(_config: TestRunConfig): Promise<TestItem | undefined> {
+    async claimNextTest(project?: string): Promise<TestItem | undefined> {
         const { runId } = this.runContext;
-        return this.claimNextTest(runId);
-    }
-
-    async getNextTestByProject(project: string): Promise<TestItem | undefined> {
-        const { runId } = this.runContext;
-        return this.claimNextTest(runId, project);
-    }
-
-    private async claimNextTest(runId: string, project?: string): Promise<TestItem | undefined> {
         const projectFilter = project ? `AND meta->'projects' @> to_jsonb(ARRAY[$5]::text[])` : '';
         const values: unknown[] = [runId, TestStatus.Ready, TestStatus.Ongoing, this.runContext.shardId];
         if (project) values.push(project);

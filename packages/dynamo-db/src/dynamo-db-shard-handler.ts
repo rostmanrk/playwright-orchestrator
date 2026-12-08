@@ -88,14 +88,8 @@ export class DynamoDbShardHandler implements ShardHandler {
         );
     }
 
-    async getNextTest(_config: TestRunConfig): Promise<TestItem | undefined> {
-        const { runId } = this.runContext;
-        return await this.getNextTestByStatus(runId, StatusOffset.Pending);
-    }
-
-    async getNextTestByProject(project: string): Promise<TestItem | undefined> {
-        const { runId } = this.runContext;
-        return await this.getNextTestByStatus(runId, StatusOffset.Pending, project);
+    async claimNextTest(project?: string): Promise<TestItem | undefined> {
+        return await this.getNextTestByStatus(this.runContext.runId, StatusOffset.Pending, project);
     }
 
     async heartbeat(): Promise<void> {
