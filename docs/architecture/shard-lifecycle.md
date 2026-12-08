@@ -25,7 +25,7 @@ If a shard with the same ID already exists, it keeps its record and only `aliveU
 
 [run.ts](../../packages/core/src/commands/run.ts) `parseSeconds` rejects anything else. The "at most half" rule means one late heartbeat does not expire the claims of a live shard.
 
-`startHeartbeat` in the runner:
+`startHeartbeat` in [heartbeat.ts](../../packages/core/src/runner/heartbeat.ts):
 
 - Schedules the next heartbeat only after the previous one finished, so two heartbeats never overlap.
 - A failed heartbeat prints a warning and nothing else. The shard stays alive until `aliveUntil` passes, and the next heartbeat may succeed.
@@ -56,7 +56,7 @@ file, pg, mysql and redis requeue the tests in the same atomic step as the statu
 
 ## Claiming batches
 
-The batch loop in `runBatches` is:
+The batch loop in `runBatches` ([batch-loop.ts](../../packages/core/src/runner/batch-loop.ts)) is:
 
 ```
 while true:

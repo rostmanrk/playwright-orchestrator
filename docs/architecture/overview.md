@@ -36,10 +36,10 @@ The adapters are described in [adapters.md](adapters.md).
 
 1. `startShard` registers the shard and returns the run config. If the run was finished, this starts a repeat run. See [shard-lifecycle.md](shard-lifecycle.md).
 2. The runner stops if the run was created by a different CLI version ([ADR 0013](../decisions/0013-runs-resumable-only-by-same-version.md)).
-3. The heartbeat starts. From here on `finishShard` always runs.
+3. The heartbeat starts ([heartbeat.ts](../../packages/core/src/runner/heartbeat.ts)). From here on `finishShard` always runs.
 4. Browser servers and web servers start in parallel ([browser-manager.ts](../../packages/core/src/runner/browser-manager.ts), [web-server-manager.ts](../../packages/core/src/runner/web-server-manager.ts)). A temporary Playwright config is written that disables the web server, global setup and project dependencies, and points projects at the browser servers.
 5. [GlobalSetupManager](../../packages/core/src/runner/global-setup-manager.ts) runs global setup and the setup projects. Its teardown runs even if setup fails part way.
-6. The batch loop claims batches while a worker slot is free. The batch handler (`--batch-mode`) claims tests through the `ShardHandler`. See [scheduling.md](scheduling.md).
+6. The batch loop ([batch-loop.ts](../../packages/core/src/runner/batch-loop.ts)) claims batches while a worker slot is free. The batch handler (`--batch-mode`) claims tests through the `ShardHandler`. See [scheduling.md](scheduling.md).
 7. For each batch, [run-playwright.ts](../../packages/core/src/helpers/run-playwright.ts) spawns `playwright test` with `--workers 1` and two reporters: `blob` and [test-result-reporter](../../packages/core/src/playwright-tools/test-result-reporter.ts). The reporter prints one JSON line per test begin and end.
 8. [TestEventHandler](../../packages/core/src/runner/test-event-handler.ts) parses the lines. When Playwright exits, it decides each test's status and saves the results through the adapter. See [test-status.md](test-status.md).
 9. After the loop, teardown runs, the summary is printed and `finishShard` marks the run finished.
