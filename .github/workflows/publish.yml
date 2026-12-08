@@ -19,8 +19,8 @@ jobs:
       issues: write
       pull-requests: write
     outputs:
-      release-created: ${{ steps.release.outputs.release_created }}
-      tag-name: ${{ steps.release.outputs.tag_name }}
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@v5
         id: release
@@ -30,7 +30,7 @@ jobs:
 
   publish:
     needs: release-please
-    if: needs.release-please.outputs.release-created == 'true'
+    if: needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.release-please.outputs.tag-name }}
+          ref: ${{ needs.release-please.outputs.tag_name }}
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -63,11 +63,11 @@ jobs:
 
   docs:
     needs: [release-please, publish]
-    if: needs.release-please.outputs.release-created == 'true'
+    if: needs.release-please.outputs.release_created == 'true'
     permissions:
       contents: read
       pages: write
       id-token: write
     uses: ./.github/workflows/docs.yml
     with:
-      ref: ${{ needs.release-please.outputs.tag-name }}
+      ref: ${{ needs.release-please.outputs.tag_name }}
