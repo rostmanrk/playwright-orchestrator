@@ -32,7 +32,7 @@ export interface TestInfoResult extends BaseTestResult {
     repeatEachIndex: number;
     status: TestResult['status'];
     project: string;
-    /** Identifies the run of a single Playwright test within a group: child title, project and repeat. */
+    /** Identifies the run of a single Playwright test within the batch: entry test ID, project, repeat and title path. */
     childId: string;
 }
 
@@ -52,9 +52,11 @@ export const TestLocationKeys: readonly (keyof TestCase['location'])[] = ['line'
 export interface TestReportEvent {
     type: 'begin' | 'end' | 'stepBegin';
     project: string;
-    test: Omit<Pick<TestCase, (typeof TestCaseKeys)[number]>, 'ok'> & {
+    test: Omit<Pick<TestCase, (typeof TestCaseKeys)[number]>, 'ok' | 'titlePath'> & {
         location: Pick<TestCase['location'], (typeof TestLocationKeys)[number]>;
         testId: string;
+        /** Describe titles followed by the test title */
+        titlePath: string[];
         ok: boolean;
     };
     result: Pick<TestResult, (typeof TestResultKeys)[number]>;

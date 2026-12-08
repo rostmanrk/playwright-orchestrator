@@ -10,7 +10,7 @@ Each queue entry ends a run as `Passed` or `Failed` ([TestStatus](../../packages
 
 The reporter runs inside the Playwright process. For every `onTestBegin` and `onTestEnd` it prints one JSON line ([TestReportEvent](../../packages/core/src/types/reporter.ts)) with the project, the test's ID, the Playwright `ok` value and the result (`status`, `duration`, `retry`, `error`). The runner reads the lines from Playwright's stdout. Lines on stderr are ignored, and a line that does not parse is reported as an error.
 
-The event handler keeps, for every entry in the batch, the list of results it received. Each result is tagged with a `childId`: the ID of one Playwright test within the entry, built from the entry's ID, the child's title, the project and, with `repeatEach`, the repeat index. `retry` tells attempts of the same child apart.
+The event handler keeps, for every entry in the batch, the list of results it received. Each result is tagged with a `childId`: one Playwright test within the entry, built from the entry's test ID, the project, the repeat index and the test's title path (describe titles and title, which the reporter sends). The key is unique within the batch, since child resolvers are shared by all entries of the batch. `retry` tells attempts of the same child apart.
 
 ## Status is decided when Playwright exits
 

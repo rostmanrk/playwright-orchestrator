@@ -2,4 +2,6 @@
 
 **Test history**: a test's EMA and its last results (up to the history window), shared by every run. Scheduling orders tests by it, and the report counts fails from it.
 
+**Serial group**: a `describe` (or file) in serial mode, stored and scheduled as one entry. Its tests are the group's children; each reports the group's test ID and is told apart by its title path.
+
 **Result recording**: applying one test result to the test history, which gives the new EMA, the trimmed history and the test's report row. Core does it in [result-recording.ts](packages/core/src/adapters/result-recording.ts); an adapter only loads and stores the test history atomically.
