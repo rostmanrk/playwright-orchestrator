@@ -122,4 +122,5 @@ Code: [packages/mongo/src](../../packages/mongo/src). Three collections with the
 2. Implement `Adapter`, `Initializer`, `ShardHandler` and `TestRunCreator`. Extend `BaseTestRunCreator`, and implement `recordTestResult` as one atomic read-modify-write of the test history. Use `getAliveUntil` and `getDeadShardIds` from core. Make claims atomic, and make the finished to repeat transition happen once.
 3. Export `register(container, options)` and `createOptions(command)`. Attach error listeners to long-lived clients, and close them in a `@preDestroy` hook.
 4. Add the package name to [plugins-list.ts](../../packages/core/src/plugins-list.ts), an e2e test in [tests/e2e](../../tests/e2e) that uses the shared storage suite, and a job in `.github/workflows/pr.yml`.
+   Release it with the other packages: add its `package.json` to `extra-files` in [release-please-config.json](../../release-please-config.json), and add it to `peerDependencies` (`workspace:^`, optional) in core's `package.json`.
 5. Run the new adapter's e2e test and check that it passes the contract suite and produces the existing shared snapshots.

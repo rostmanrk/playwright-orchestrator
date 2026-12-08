@@ -9,7 +9,7 @@ Releases are made by [release-please](https://github.com/googleapis/release-plea
 ## How a release happens
 
 1. Pull requests are merged to `main`. Their commits follow [Conventional Commits](https://www.conventionalcommits.org/).
-2. On every push to `main`, release-please updates one open pull request titled `chore: release <version>`. It bumps the version in the root and every `packages/*/package.json`, and adds the new commits to `CHANGELOG.md`, which the [changelog](../changelog.md) page shows.
+2. On every push to `main`, release-please updates one open pull request titled `chore: release <version>`. It bumps the version in the root `package.json` and in every package listed in `extra-files` of `release-please-config.json`, and adds the new commits to `CHANGELOG.md`, which the [changelog](../changelog.md) page shows.
 3. Merging that pull request creates the `v<version>` tag and the GitHub release.
 4. The same `publish.yml` run then publishes every package to npm from the tag, and calls `docs.yml` to deploy this site from it.
 
@@ -35,7 +35,9 @@ Release-As: 2.0.0
 
 Everything runs in `publish.yml` with the default `GITHUB_TOKEN`, so no secret is stored. Releases made with that token do not start other workflows, which is why publishing and the docs deployment are jobs of the same run rather than workflows of their own. npm publishes through trusted publishing, which is tied to the `publish.yml` file name.
 
-The release pull request does not run the pull request checks on its own: close and reopen it to run them.
+The release pull request does not run the pull request checks on its own, and every update release-please pushes to it leaves them stale. Close and reopen it right before merging to run them.
+
+Docs changes merged to `main` reach the site with the next release. To publish them sooner, run the Docs workflow manually from `main`.
 
 If publishing fails after the release was created, re-run the failed jobs of that `publish.yml` run.
 
