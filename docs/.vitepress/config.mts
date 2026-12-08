@@ -73,6 +73,7 @@ export default defineConfig({
                     },
                     { text: 'Commands and options', link: '/guide/cli' },
                     { text: 'Migration guide', link: '/guide/migration' },
+                    { text: 'Releasing', link: '/guide/releasing' },
                 ],
             },
             { text: 'Developers', items: [{ text: 'Overview', link: '/developers' }] },
