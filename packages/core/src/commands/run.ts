@@ -2,12 +2,8 @@ import { loadPlugins } from '../helpers/plugin.js';
 import { TestRunner } from '../runner/test-runner.js';
 import { handle } from './command-hoc.js';
 import { program } from './program.js';
-import { SequentialBatcher } from '../batch/sequential-batcher.js';
-import { TimeBatchHandler } from '../batch/time-batch-handler.js';
-import { CountBatchHandler } from '../batch/count-batch-handler.js';
-import { AutoBatchHandler } from '../batch/auto-batch-handler.js';
-import { BatchMode, TestItem, TestRunConfig, TestRunContext } from '../types/adapters.js';
-import type { BatchHandler } from '../batch/batch-handler.js';
+import { BatchClaimer } from '../batch/batch-claimer.js';
+import { TestItem, TestRunConfig, TestRunContext } from '../types/adapters.js';
 import { SYMBOLS } from '../symbols.js';
 import { PlaywrightTestEventHandler, TestEventHandler, TestEventHandlerFactory } from '../runner/test-event-handler.js';
 import { WebServerManager } from '../runner/web-server-manager.js';
@@ -18,8 +14,6 @@ import { PlaywrightConfigLoader } from '../helpers/playwright-config.js';
 import { Container } from 'inversify';
 import * as uuid from 'uuid';
 import { DEFAULT_HEARTBEAT_INTERVAL, DEFAULT_HEARTBEAT_TIMEOUT } from '../helpers/claim.js';
-
-export type BatchHandlerFactory = (mode: BatchMode) => BatchHandler;
 
 export default async () => {
     const command = program.command('run').description('Start test run shard');
@@ -82,15 +76,7 @@ export default async () => {
 };
 
 function registerServices(container: Container) {
-    container.bind<BatchHandler>(SYMBOLS.BatchHandler).to(SequentialBatcher).whenNamed(BatchMode.Off);
-    container.bind<BatchHandler>(SYMBOLS.BatchHandler).to(CountBatchHandler).whenNamed(BatchMode.Count);
-    container.bind<BatchHandler>(SYMBOLS.BatchHandler).to(TimeBatchHandler).whenNamed(BatchMode.Time);
-    container.bind<BatchHandler>(SYMBOLS.BatchHandler).to(AutoBatchHandler).whenNamed(BatchMode.Auto);
-    container
-        .bind<BatchHandlerFactory>(SYMBOLS.BatchHandlerFactory)
-        .toFactory((ctx) => (mode: BatchMode): BatchHandler => {
-            return ctx.get<BatchHandler>(SYMBOLS.BatchHandler, { name: mode });
-        });
+    container.bind<BatchClaimer>(SYMBOLS.BatchClaimer).to(BatchClaimer);
     container.bind<TestEventHandler>(SYMBOLS.TestEventHandler).to(PlaywrightTestEventHandler).inTransientScope();
     container.bind<TestEventHandlerFactory>(SYMBOLS.TestEventHandlerFactory).toFactory((ctx) => {
         return (tests: TestItem[], config: TestRunConfig, batchName: string) => {

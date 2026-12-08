@@ -41,7 +41,7 @@ An EMA reacts to a change in a test's duration within a few runs, and a run need
 ## Consequences
 
 - The scheduling quality depends on the stored history. The first run of a new project has no EMA and uses estimates.
-- The stored `ema` on a queued test is the failure-weighted value, not the plain EMA. The batch handlers and the remaining-time counter therefore also see the weight ([0016](0016-auto-batch-mode.md)).
+- The stored `ema` on a queued test is the failure-weighted value, not the plain EMA. The batch modes and the remaining-time counter therefore also see the weight ([0016](0016-auto-batch-mode.md)).
 - The file adapter keeps its queue in ascending order and pops from the end, so the longest test is still claimed first.
 - Changing the formula changes the order of every existing project's queue at the next `create`. [base-test-run-creator.test.ts](../../tests/unit/base-test-run-creator.test.ts) covers the sort, and the e2e snapshots in `tests/__snapshots__` depend on it.
 - See [scheduling.md](../architecture/scheduling.md) for the full description.

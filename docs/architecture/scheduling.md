@@ -1,10 +1,10 @@
 ---
-description: "How create orders the queue by EMA with failure weighting, how new tests are estimated, and how run claims batches."
+description: 'How create orders the queue by EMA with failure weighting, how new tests are estimated, and how run claims batches.'
 ---
 
 # Scheduling
 
-Scheduling happens in two places. `create` sorts the queue ([BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts)). `run` then claims tests from the front of the queue, one at a time or in batches ([batch handlers](../../packages/core/src/batch)). For the user-facing description see the guide pages on [EMA scheduling](../guide/how-it-works.md#ema-scheduling) and [batching and grouping](../guide/batching-and-grouping.md).
+Scheduling happens in two places. `create` sorts the queue ([BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts)). `run` then claims tests from the front of the queue, one at a time or in batches ([BatchClaimer](../../packages/core/src/batch/batch-claimer.ts)). For the user-facing description see the guide pages on [EMA scheduling](../guide/how-it-works.md#ema-scheduling) and [batching and grouping](../guide/batching-and-grouping.md).
 
 ## EMA
 
@@ -31,7 +31,7 @@ if failure_count > 0:
 
 `failure_count` is the number of failed results among the stored history. The tests are sorted by `value`, longest first. Starting long and flaky tests early keeps the end of the run made of short tests, which balances the shards. See [ADR 0001](../decisions/0001-ema-longest-first-with-failure-weight.md).
 
-The stored `ema` on the queued `TestItem` is the sorted value, so the failure weight is also part of every duration the batch handlers and the remaining-time counter use.
+The stored `ema` on the queued `TestItem` is the sorted value, so the failure weight is also part of every duration the batch modes and the remaining-time counter use.
 
 `order` is 1 for the first test to claim. The file adapter sets `reverseSortOrder`: it keeps the queue array in ascending value order and pops from the end, so the longest test is still claimed first. This is invisible to the runner.
 
@@ -54,24 +54,24 @@ Why medians and not the timeout: [ADR 0002](../decisions/0002-estimate-new-tests
 
 ## Batch modes
 
-A batch is the set of tests one Playwright process runs. The mode is `--batch-mode` on `create` and is stored in the run config. [run.ts](../../packages/core/src/commands/run.ts) binds one handler for each `BatchMode`. A handler returns `undefined` when the queue is empty.
+A batch is the set of tests one Playwright process runs. The mode is `--batch-mode` on `create` and is stored in the run config. [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts) claims the next batch with `claimNextBatch`, which picks a policy function by `BatchMode` and returns `undefined` when the queue is empty.
 
-| Mode    | Handler                                                                   | Batch size                                                      |
-| ------- | ------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| `off`   | [SequentialBatcher](../../packages/core/src/batch/sequential-batcher.ts)  | One test                                                        |
-| `count` | [CountBatchHandler](../../packages/core/src/batch/count-batch-handler.ts) | Up to `--batch-target` tests                                    |
-| `time`  | [TimeBatchHandler](../../packages/core/src/batch/time-batch-handler.ts)   | Tests until the predicted time reaches `--batch-target` seconds |
-| `auto`  | [AutoBatchHandler](../../packages/core/src/batch/auto-batch-handler.ts)   | Computed from the remaining work, see below. Default            |
+| Mode    | Batch size                                                      |
+| ------- | --------------------------------------------------------------- |
+| `off`   | One test                                                        |
+| `count` | Up to `--batch-target` tests                                    |
+| `time`  | Tests until the predicted time reaches `--batch-target` seconds |
+| `auto`  | Computed from the remaining work, see below. Default            |
 
 `create` requires `--batch-target` for `count` and `time`.
 
 ### `time`
 
-The budget starts at `batchTarget * 1000` milliseconds and the threshold is 10% of it. The handler claims a test, subtracts its `ema` from the budget, and continues while `budget + threshold` is greater than the `ema` of the test it just claimed. The first test is always claimed. A batch can overshoot the target by about the threshold, and a test longer than the whole budget still runs alone.
+The budget starts at `batchTarget * 1000` milliseconds and the threshold is 10% of it. The policy claims a test, subtracts its `ema` from the budget, and continues while `budget + threshold` is greater than the `ema` of the test it just claimed. The first test is always claimed. A batch can overshoot the target by about the threshold, and a test longer than the whole budget still runs alone.
 
 ### `auto` (smart batching)
 
-The handler reads the remaining counters (`remainingCount`, `remainingTime`) once, before it claims anything. While it builds the batch it does not read them again, it subtracts its own claims from the values it read:
+The policy reads the remaining counters (`remainingCount`, `remainingTime`) once, before it claims anything. While it builds the batch it does not read them again, it subtracts its own claims from the values it read:
 
 ```
 remainingCount = counters.remainingCount - batch.length
@@ -94,7 +94,7 @@ The counters are stored in the run config (`remainingCount`, `remainingTime`) an
 - `test` (default): one entry per test, with all its projects in `meta.projects`. The test ID has no project prefix.
 - `project`: one entry per test and project, each with a single project in `meta.projects`. The test ID gets a `[project] ` prefix. See [test-selection.md](test-selection.md).
 
-The grouping affects claiming. `BaseBatchHandler.getNextTest` in [base-batch-handler.ts](../../packages/core/src/batch/base-batch-handler.ts) works like this:
+The grouping affects claiming. The claim function that [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts) hands each policy works like this:
 
 - With `test` grouping, every claim calls `ShardHandler.getNextTest`, the globally next test. The project argument is ignored.
 - With `project` grouping, the first claim of a batch calls `getNextTest`. Every following claim calls `getNextTestByProject` with the project of the batch's first (or previous) test, so one batch contains tests of a single project. The adapter filters its queue by project (`meta.projects`), which is the less optimized query the [user guide](../guide/batching-and-grouping.md#grouping) mentions.

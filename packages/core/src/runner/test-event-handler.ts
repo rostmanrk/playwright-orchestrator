@@ -64,9 +64,9 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
         };
 
         const onExit = async (exitCode: number | null) => {
-            const outcomes = this.batchOutcome.finish();
-            await Promise.all(outcomes.map((entryOutcome) => this.completeTest(entryOutcome, exitCode)));
-            return outcomes.every(({ unreported }) => !unreported);
+            const entryOutcomes = this.batchOutcome.finish();
+            await Promise.all(entryOutcomes.map((entryOutcome) => this.completeTest(entryOutcome, exitCode)));
+            return entryOutcomes.every(({ unreported }) => !unreported);
         };
 
         return { onData, onExit, batchResolver: this.batchResolver };
