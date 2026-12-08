@@ -21,7 +21,7 @@ Every claim records the claiming shard in `meta.shardId` of the stored test. A t
 Every shard has an `aliveUntil` time:
 
 - `startShard` sets it to `now + --heartbeat-timeout` (default 60 s).
-- While the shard runs, `startHeartbeat` in [test-runner.ts](../../packages/core/src/runner/test-runner.ts) calls `ShardHandler.heartbeat()` every `--heartbeat-interval` (default 15 s), which moves it forward ([claim.ts](../../packages/core/src/helpers/claim.ts)).
+- While the shard runs, `startHeartbeat` in [heartbeat.ts](../../packages/core/src/runner/heartbeat.ts) calls `ShardHandler.heartbeat()` every `--heartbeat-interval` (default 15 s), which moves it forward ([claim.ts](../../packages/core/src/helpers/claim.ts)).
 
 `getDeadShardIds` returns the shards whose claimed tests a repeat run queues again: the shards whose `aliveUntil` has passed, plus the current shard. The current shard has only just started, so a test claimed under its ID comes from an earlier process with the same ID, for example a CI job retry with a fixed `--shard-id`.
 

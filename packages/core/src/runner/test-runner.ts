@@ -19,6 +19,8 @@ import { registerOnExit, registerOnInterrupt } from '../helpers/register-on-exit
 import { PlaywrightConfigLoader } from '../helpers/playwright-config.js';
 import { buildTestList, canSelectWithTestList } from '../helpers/test-list.js';
 import { makeGrepPatterns } from '../helpers/regex.js';
+import { runBatches } from './batch-loop.js';
+import { startHeartbeat } from './heartbeat.js';
 
 @injectable()
 export class TestRunner {
@@ -58,7 +60,11 @@ export class TestRunner {
                     'Until then tests are selected with --grep, which is less exact than --test-list. Please upgrade Playwright.',
             );
         }
-        const stopHeartbeat = this.startHeartbeat();
+        const stopHeartbeat = startHeartbeat(
+            () => this.shardHandler.heartbeat(),
+            this.runContext.heartbeatInterval,
+            (message) => this.reporter.warn(message),
+        );
         try {
             await this.setupAndRunTests(config);
         } finally {
@@ -103,78 +109,18 @@ export class TestRunner {
             this.reporter.warn(`Received ${signal}, stopping running tests. Send it again to exit immediately.`);
             this.interruption.abort();
         });
+        const batchHandler = this.batchHandlerFactory(config.options.batchMode);
         try {
-            await this.runBatches(config, browsers);
+            await runBatches({
+                workers: config.workers,
+                claimNextBatch: () => batchHandler.getNextBatch(config),
+                runBatch: (batch, batchNumber) => this.runTestBatch(batch, config, browsers, batchNumber),
+                signal: this.interruption.signal,
+                reportError: (message) => this.reporter.error(message),
+            });
         } finally {
             removeInterruptHandler();
         }
-    }
-
-    private async runBatches(config: TestRunConfig, browsers: Record<string, string>) {
-        const batchHandler = this.batchHandlerFactory(config.options.batchMode);
-        const runningBatches = new Set<Promise<void>>();
-        const errors: unknown[] = [];
-        const claimNextBatch = async () => {
-            if (this.interruption.signal.aborted || errors.length > 0) return undefined;
-            try {
-                return await batchHandler.getNextBatch(config);
-            } catch (error) {
-                errors.push(error);
-                return undefined;
-            }
-        };
-        let batchNumber = 0;
-        let queueEmpty = false;
-        while (true) {
-            // Claim only with a free worker (docs/decisions/0007)
-            while (!queueEmpty && runningBatches.size < config.workers) {
-                const batch = await claimNextBatch();
-                if (!batch) {
-                    queueEmpty = true;
-                    break;
-                }
-                batchNumber++;
-                const batchPromise = this.runTestBatch(batch, config, browsers, batchNumber)
-                    .catch((error: unknown) => {
-                        errors.push(error);
-                    })
-                    .finally(() => {
-                        runningBatches.delete(batchPromise);
-                    });
-                runningBatches.add(batchPromise);
-            }
-            if (runningBatches.size === 0) break;
-            await Promise.race(runningBatches);
-        }
-        if (errors.length === 0) return;
-        for (const error of errors.slice(1)) {
-            this.reporter.error(`Batch failed: ${error instanceof Error ? error.message : String(error)}`);
-        }
-        throw errors[0];
-    }
-
-    /** Returns a function that stops the heartbeat and waits for one in flight */
-    private startHeartbeat(): () => Promise<void> {
-        let stopped = false;
-        let timer: NodeJS.Timeout | undefined;
-        let inFlight: Promise<void> = Promise.resolve();
-        const beat = async () => {
-            await this.shardHandler.heartbeat().catch((error: unknown) => {
-                this.reporter.warn(`Heartbeat failed: ${error instanceof Error ? error.message : String(error)}`);
-            });
-            if (!stopped) schedule();
-        };
-        const schedule = () => {
-            timer = setTimeout(() => {
-                inFlight = beat();
-            }, this.runContext.heartbeatInterval);
-        };
-        schedule();
-        return async () => {
-            stopped = true;
-            clearTimeout(timer);
-            await inFlight;
-        };
     }
 
     private async runTestBatch(
