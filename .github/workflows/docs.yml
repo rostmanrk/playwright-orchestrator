@@ -1,21 +1,20 @@
 name: Docs
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "docs/**"
-      - "README.md"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "docs/**"
       - "README.md"
+      - "CHANGELOG.md"
       - "package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/docs.yml"
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build the docs from
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -32,6 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - uses: ./.github/actions/test-setup
 
@@ -40,6 +41,8 @@ jobs:
 
       - name: Build docs
         run: pnpm docs:build
+        env:
+          DOCS_REF: ${{ inputs.ref || (github.event_name != 'pull_request' && github.ref_name) || '' }}
 
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
