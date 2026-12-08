@@ -41,12 +41,11 @@ function makePlaywrightCli({
     return { playwrightCli, runs };
 }
 
-function makeEventHandler({ allReported = true }: { allReported?: boolean } = {}) {
+function makeEventHandler() {
     const onData = vi.fn();
-    const onExit = vi.fn().mockResolvedValue(allReported);
-    const batchResolver = { success: vi.fn(), fail: vi.fn() };
-    const factory: TestEventHandlerFactory = vi.fn(() => ({ onData, onExit, batchResolver }));
-    return { factory, onData, onExit, batchResolver };
+    const onExit = vi.fn().mockResolvedValue(undefined);
+    const factory: TestEventHandlerFactory = vi.fn(() => ({ onData, onExit }));
+    return { factory, onData, onExit };
 }
 
 function makeBatchProcess(playwrightCli: PlaywrightCli, eventHandlerFactory: TestEventHandlerFactory) {
@@ -173,22 +172,12 @@ describe('BatchProcess — results', () => {
         expect(onData).toHaveBeenCalledWith('{"type":"begin"}', false);
     });
 
-    it('marks the batch passed when every test reported', async () => {
-        const { onExit, batchResolver } = await runBatch([makeTestItem('foo')], {
+    it("passes Playwright's exit code to the event handler", async () => {
+        const { onExit } = await runBatch([makeTestItem('foo')], {
             playwright: makePlaywrightCli({ exitCode: 1 }),
         });
 
-        expect(onExit).toHaveBeenCalledWith(1);
-        expect(batchResolver.success).toHaveBeenCalled();
-        expect(batchResolver.fail).not.toHaveBeenCalled();
-    });
-
-    it('marks the batch failed when a test did not report', async () => {
-        const { batchResolver } = await runBatch([makeTestItem('foo')], {
-            eventHandler: makeEventHandler({ allReported: false }),
-        });
-
-        expect(batchResolver.fail).toHaveBeenCalledWith();
+        expect(onExit).toHaveBeenCalledExactlyOnceWith(1);
     });
 
     it('saves the tests as failed and rethrows when Playwright does not start', async () => {
@@ -198,8 +187,7 @@ describe('BatchProcess — results', () => {
 
         await expect(runBatch([makeTestItem('foo')], { playwright, eventHandler })).rejects.toBe(error);
 
-        expect(eventHandler.onExit).toHaveBeenCalledWith(null);
-        expect(eventHandler.batchResolver.fail).toHaveBeenCalledWith(error);
+        expect(eventHandler.onExit).toHaveBeenCalledExactlyOnceWith(null, error);
         expect(existsSync(playwright.runs[0].args[1])).toBe(false);
     });
 });

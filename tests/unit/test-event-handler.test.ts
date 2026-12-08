@@ -17,8 +17,8 @@ function makeHandlerConfig({
 function makeHandler() {
     const adapter = { recordTestResult: vi.fn().mockResolvedValue(undefined) } as unknown as Adapter;
     const reporter = new TestExecutionReporter();
-    vi.spyOn(reporter, 'addBatch').mockImplementation(() => {});
     // Like the real reporter, observe the promises so failed tests don't surface as unhandled rejections
+    vi.spyOn(reporter, 'addBatch').mockImplementation((_batchName, run) => void run.catch(() => {}));
     vi.spyOn(reporter, 'addGroup').mockImplementation((_batchName, _test, run) => void run.catch(() => {}));
     const addTestSpy = vi
         .spyOn(reporter, 'addTest')
@@ -41,6 +41,11 @@ function savedResult(adapter: Adapter) {
 function groupOutcome(reporter: TestExecutionReporter, testId: string): Promise<unknown> {
     const call = vi.mocked(reporter.addGroup).mock.calls.find(([, test]) => test.testId === testId);
     return call![2];
+}
+
+/** The promise the reporter uses to show the batch as passed or failed */
+function batchRun(reporter: TestExecutionReporter): Promise<unknown> {
+    return vi.mocked(reporter.addBatch).mock.calls[0][1];
 }
 
 /** Sends a begin + end pair for one Playwright test result. */
@@ -105,9 +110,8 @@ describe('PlaywrightTestEventHandler — exit', () => {
 
         report(onData, { testId: 'passed' });
         report(onData, { testId: 'failed', ok: false });
-        const allReported = await onExit(1);
+        await onExit(1);
 
-        expect(allReported).toBe(true);
         expect(adapter.recordTestResult).toHaveBeenCalledTimes(2);
         const saved = vi
             .mocked(adapter.recordTestResult)
@@ -118,6 +122,7 @@ describe('PlaywrightTestEventHandler — exit', () => {
         });
         await expect(groupOutcome(reporter, 'passed')).resolves.toBeUndefined();
         await expect(groupOutcome(reporter, 'failed')).rejects.toBeUndefined();
+        await expect(batchRun(reporter)).resolves.toBeUndefined();
     });
 
     it('saves a test that did not report every run as failed, logging the exit code', async () => {
@@ -128,9 +133,8 @@ describe('PlaywrightTestEventHandler — exit', () => {
 
         // Repeat 0 is still running and repeat 1 never starts when Playwright exits
         onData(JSON.stringify(makeEvent({ testId: 'partial', type: 'begin' })), false);
-        const allReported = await onExit(137);
+        await onExit(137);
 
-        expect(allReported).toBe(false);
         expect(adapter.recordTestResult).toHaveBeenCalledTimes(1);
         expect(savedResult(adapter)).toEqual({
             test,
@@ -140,5 +144,30 @@ describe('PlaywrightTestEventHandler — exit', () => {
         const [[, , , childRun]] = addTestSpy.mock.calls;
         await expect(childRun).rejects.toBeUndefined();
         await expect(groupOutcome(reporter, 'partial')).rejects.toBeUndefined();
+        await expect(batchRun(reporter)).rejects.toBeUndefined();
+    });
+
+    it('saves the tests as failed and fails the batch with the error Playwright did not start with', async () => {
+        const { handler, adapter, reporter } = makeHandler();
+        vi.spyOn(reporter, 'error').mockImplementation(() => {});
+        const error = new Error('spawn failed');
+        const { onExit } = handler.init([makeTestItem('foo')], makeHandlerConfig(), 'Batch 1');
+
+        await onExit(null, error);
+
+        expect(savedResult(adapter).report).toEqual(expect.objectContaining({ status: TestStatus.Failed }));
+        await expect(batchRun(reporter)).rejects.toBe(error);
+    });
+
+    it('fails the batch and rethrows when a result cannot be saved', async () => {
+        const { handler, adapter, reporter } = makeHandler();
+        const saveError = new Error('storage down');
+        vi.mocked(adapter.recordTestResult).mockRejectedValue(saveError);
+        const { onData, onExit } = handler.init([makeTestItem('foo')], makeHandlerConfig(), 'Batch 1');
+        report(onData, { testId: 'foo' });
+
+        await expect(onExit(0)).rejects.toBe(saveError);
+
+        await expect(batchRun(reporter)).rejects.toBe(saveError);
     });
 });

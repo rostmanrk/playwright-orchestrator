@@ -40,47 +40,38 @@ export class BatchProcess {
     /** Runs the batch in one Playwright process and records each test's result */
     async run(tests: TestItem[], batchNumber: number, { config, browsers, signal }: BatchContext): Promise<void> {
         const batchName = `Batch ${batchNumber}`;
-        const { onData, onExit, batchResolver } = this.testEventHandlerFactory(tests, config, batchName);
+        const { onData, onExit } = this.testEventHandlerFactory(tests, config, batchName);
 
         const batchId = uuid.v7();
 
         const batchArtifact = path.relative(process.cwd(), `${this.runContext.outputFolder}/${batchId}.zip`);
         const testListFile = path.join(tmpdir(), `playwright-orchestrator-${batchId}.test-list.txt`);
         this.testListFiles.add(testListFile);
+        let exitCode: number | null;
         try {
             const selection = await this.selectTests(tests, testListFile);
-            const exitCode = await this.playwrightCli
-                .run(
-                    this.buildArgs(tests, config, selection),
-                    onData,
-                    {
-                        ...process.env,
-                        PLAYWRIGHT_BLOB_OUTPUT_FILE: batchArtifact,
-                        ...(config.configFile && {
-                            PLAYWRIGHT_ORCHESTRATOR_BROWSERS: JSON.stringify(browsers),
-                        }),
-                        PLAYWRIGHT_ORCHESTRATOR_GROUPING: config.options.grouping,
-                    },
-                    signal,
-                )
-                .catch(async (err) => {
-                    // Playwright never started: save the batch's tests as failed
-                    await onExit(null);
-                    throw err;
-                });
-            const allReported = await onExit(exitCode);
-            if (allReported) {
-                batchResolver.success();
-            } else {
-                batchResolver.fail();
-            }
+            exitCode = await this.playwrightCli.run(
+                this.buildArgs(tests, config, selection),
+                onData,
+                {
+                    ...process.env,
+                    PLAYWRIGHT_BLOB_OUTPUT_FILE: batchArtifact,
+                    ...(config.configFile && {
+                        PLAYWRIGHT_ORCHESTRATOR_BROWSERS: JSON.stringify(browsers),
+                    }),
+                    PLAYWRIGHT_ORCHESTRATOR_GROUPING: config.options.grouping,
+                },
+                signal,
+            );
         } catch (err) {
-            batchResolver.fail(err);
+            // Playwright never started: save the batch's tests as failed
+            await onExit(null, err);
             throw err;
         } finally {
             await rm(testListFile, { force: true });
             this.testListFiles.delete(testListFile);
         }
+        await onExit(exitCode);
     }
 
     /** Arguments that make Playwright run exactly the batch's tests */
