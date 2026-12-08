@@ -10,12 +10,12 @@ An adapter is a storage backend for the queue, the claims, the results, the shar
 
 Defined in [packages/core/src/adapters](../../packages/core/src/adapters) and [types/adapters.ts](../../packages/core/src/types/adapters.ts).
 
-| Interface                                                              | Used by                | Responsibility                                                                                          |
-| ---------------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------- |
-| [Initializer](../../packages/core/src/adapters/initializer.ts)         | `init`                 | Creates tables, collections or directories and migrates old schemas. Idempotent                         |
-| [TestRunCreator](../../packages/core/src/adapters/test-run-creator.ts) | `create`               | Loads each test's EMA and failure count, sorts, and saves the run, the queue and the counters           |
-| [ShardHandler](../../packages/core/src/adapters/shard-handler.ts)      | `run`                  | `startShard`, `finishShard`, `heartbeat`, `getNextTest`, `getNextTestByProject`, `getRemainingCounters` |
-| [Adapter](../../packages/core/src/adapters/adapter.ts)                 | `run`, `create-report` | `recordTestResult` (store a result and the test history) and `getReportData`                            |
+| Interface                                                              | Used by                | Responsibility                                                                                |
+| ---------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
+| [Initializer](../../packages/core/src/adapters/initializer.ts)         | `init`                 | Creates tables, collections or directories and migrates old schemas. Idempotent               |
+| [TestRunCreator](../../packages/core/src/adapters/test-run-creator.ts) | `create`               | Loads each test's EMA and failure count, sorts, and saves the run, the queue and the counters |
+| [ShardHandler](../../packages/core/src/adapters/shard-handler.ts)      | `run`                  | `startShard`, `finishShard`, `heartbeat`, `claimNextTest`, `getRemainingCounters`             |
+| [Adapter](../../packages/core/src/adapters/adapter.ts)                 | `run`, `create-report` | `recordTestResult` (store a result and the test history) and `getReportData`                  |
 
 Core holds the logic that must not differ between backends:
 
@@ -42,7 +42,7 @@ A change to `ShardHandler`, `Adapter` or `TestRunCreator` behavior has to be mad
 
 `getReportData` returns one row for each test with a saved result, and none for tests still queued or claimed. A test that never passed has no `lastSuccessfulRunTimestamp`.
 
-`TestItem.meta` ([types/adapters.ts](../../packages/core/src/types/adapters.ts)) is stored as JSON in every backend. The SQL adapters filter on `meta->projects` for `getNextTestByProject`, and every adapter stores `meta.shardId` when it claims a test. The shape of `meta` can change, because a run can only be resumed by the CLI version that created it ([ADR 0013](../decisions/0013-runs-resumable-only-by-same-version.md)).
+`TestItem.meta` ([types/adapters.ts](../../packages/core/src/types/adapters.ts)) is stored as JSON in every backend. The SQL adapters filter on `meta->projects` when `claimNextTest` is given a project, and every adapter stores `meta.shardId` when it claims a test. The shape of `meta` can change, because a run can only be resumed by the CLI version that created it ([ADR 0013](../decisions/0013-runs-resumable-only-by-same-version.md)).
 
 Every adapter keeps the same state: the queue, the claimed tests, the results, the shards with `aliveUntil`, the counters `remainingCount` and `remainingTime`, and the per-test history with its EMA.
 
@@ -60,18 +60,18 @@ Code: [packages/file/src](../../packages/file/src). Meant for tests and small se
 
 Details that matter when changing it ([file-utils.ts](../../packages/file/src/file-utils.ts), [file-shard-handler.ts](../../packages/file/src/file-shard-handler.ts)):
 
-- **Lock order** is queue file, then config file, then results file. Never take the queue lock while holding the config lock, or two shards can deadlock. The claimed file is guarded by the queue lock. `startShard` takes queue, config and results in that order. `getNextTest` takes queue, then config for the counters. Saving a result takes the history, results and queue locks one at a time, never nested. `create` adds new tests to the history file under the history lock, which it holds alone; without it a `create` could write back a copy that misses a result saved meanwhile, and on Windows its rename fails while another process has the file open.
+- **Lock order** is queue file, then config file, then results file. Never take the queue lock while holding the config lock, or two shards can deadlock. The claimed file is guarded by the queue lock. `startShard` takes queue, config and results in that order. `claimNextTest` takes queue, then config for the counters. Saving a result takes the history, results and queue locks one at a time, never nested. `create` adds new tests to the history file under the history lock, which it holds alone; without it a `create` could write back a copy that misses a result saved meanwhile, and on Windows its rename fails while another process has the file open.
 - **`withLock`** retries every 50 to 100 ms for 200 retries, which spans about 20 seconds. That is longer than the 10 seconds after which `proper-lockfile` treats a lock as stale, so a lock left by a crashed process is eventually taken over. The library default backoff starts at 1 second and doubles, which made shards wait for seconds on locks held for milliseconds.
 - **Atomic writes** (`writeFileAtomic`): write a temp file in the same directory, `fsync` it, rename it over the target, then `fsync` the directory. The directory sync is skipped on Windows, which cannot open a directory. Readers never see a partial file and a crash never leaves a truncated one. See [ADR 0009](../decisions/0009-file-adapter-locking-and-atomic-writes.md).
-- **Claim ordering.** `getNextTest` writes the claimed file first and the queue second. `recordTestResult` writes the result first and removes the claim last. A crash between the steps leaves a test in both places (claimed and queued, or claimed and with a result). The repeat run skips a claimed test that is already queued or has a result.
-- **Queue order.** The creator sets `reverseSortOrder`, so the array is ascending by `ema` and the next test is taken from the end. A repeat run rewrites the queue sorted by descending `order`, so the end is still the next test. With project grouping `getNextTestByProject` takes the last test that has the project.
+- **Claim ordering.** `claimNextTest` writes the claimed file first and the queue second. `recordTestResult` writes the result first and removes the claim last. A crash between the steps leaves a test in both places (claimed and queued, or claimed and with a result). The repeat run skips a claimed test that is already queued or has a result.
+- **Queue order.** The creator sets `reverseSortOrder`, so the array is ascending by `ema` and the next test is taken from the end. A repeat run rewrites the queue sorted by descending `order`, so the end is still the next test. Given a project, `claimNextTest` takes the last test that has the project.
 - A run created before claims were recorded has no claimed file, and `readClaimedTests` treats that as no claims.
 
 ## redis
 
 Code: [packages/redis/src](../../packages/redis/src). Keys are `{prefix}:{TR|T|TI}:...`: `TR` for run data (`config`, `status`, `updated`, `shards`, `heartbeats`, `remainingCount`, `remainingTime`, `reports`), `T` for the queue (`queue`, or `queue:{project}` with project grouping, plus `failed`, `claimed` and `claimed:shard`) and `TI` for the history of a test.
 
-- Claiming is a Lua script that pops the head of the queue and records the claim in the `claimed` hash and the `claimed:shard` hash in the same call. It pops the main queue first. When that is empty it takes from the longest per-project queue (`queue:{project}`).
+- Claiming is a Lua script that pops the head of the queue and records the claim in the `claimed` hash and the `claimed:shard` hash in the same call. Without a project it pops the main queue first, and when that is empty takes from the longest per-project queue (`queue:{project}`); with one it pops only that project's queue. The script gets every queue key in `KEYS`, so the handler keeps the run's project names, which `startShard` loads with the config.
 - **Raw strings.** The script keeps items as the raw strings it popped. Decoding and re-encoding with `cjson` turns empty arrays into objects and corrupts them. For the same reason the counters are plain string keys and not fields of the config JSON. [ADR 0010](../decisions/0010-redis-lua-raw-strings-and-keys.md).
 - **Keys in `KEYS`.** Every key a script reads or writes is passed in `KEYS`, not built inside the script, so ACLs and proxies can see them.
 - **Repeat run.** The `Finished` to `RepeatRun` transition is an atomic compare-and-set in a script. The same script moves the `failed` list and the abandoned claims back to the main queue key and adds them to the counters. The dead shard IDs are read before the script runs.
@@ -92,7 +92,7 @@ Code: [packages/dynamo-db/src](../../packages/dynamo-db/src). One table, `{prefi
 - **Repeat run.** The status change from finished to repeat is a conditional update, so one shard wins. It moves failed items to pending, queries the running range for items whose `meta.shardId` is a dead shard and moves them back with the same conditional move, which is skipped if a result was saved meanwhile.
 - **Shard and heartbeat.** The shard is created with `if_not_exists`, and `aliveUntil` is set by a separate update. DynamoDB rejects setting a map entry and a field inside it in one expression.
 - Field names are shortened (`Fields` enum) to save item size. Items have a TTL in days (`getTtl`).
-- `getNextTestByProject` filters on `m.projects = [project]` with a paginated query.
+- `claimNextTest` with a project filters on `m.projects = [project]` with a paginated query.
 
 ## pg and mysql
 
@@ -111,7 +111,7 @@ Code: [packages/pg/src](../../packages/pg/src) and [packages/mysql/src](../../pa
 Code: [packages/mongo/src](../../packages/mongo/src). Three collections with the prefix: `test_runs`, `tests` and `tests_info`. The `tests` collection has an index on `status`.
 
 - A test document's `_id` is a binary value: the 16 bytes of the run ID followed by 2 bytes of `order` ([helpers.ts](../../packages/mongo/src/helpers.ts)). A range query on `_id` selects all tests of a run, and `order` must stay below 65,535 (`MAX_ORDER`), which limits the number of tests in one run.
-- **Claim** is `findOneAndUpdate` on the run's `_id` range with `status` ready (and `meta.projects` equal to the project for `getNextTestByProject`). It sets `status` to ongoing and `meta.shardId`, then decrements the counters on the run document with `$inc`. The query has no sort.
+- **Claim** is `findOneAndUpdate` on the run's `_id` range with `status` ready (and `meta.projects` equal to the project when `claimNextTest` is given one). It sets `status` to ongoing and `meta.shardId`, then decrements the counters on the run document with `$inc`. The query has no sort.
 - **`startShard`** is one `findOneAndUpdate` with an update pipeline. It sets the run status (`Created` or `Run` becomes `Run`, anything else `RepeatRun`), merges the shard record with the new `aliveUntil` and returns the document as it was before. Because the returned status is the previous one, only the shard that sees `Finished` runs the repeat steps. Those set ongoing tests of dead shards (`meta.shardId $in`) and failed tests to ready, then recompute the counters with an aggregation.
 - The heartbeat sets `shards.{shardId}.aliveUntil`.
 - **Recording a result** is a compare-and-set on the test's `tests_info` document: read it, let core apply the result, then update it only if its `version` is unchanged (or insert it if it was missing), and retry on a conflict. Mongo has no transactions without a replica set, so the report is written to the test document afterwards, with `ignoreUndefined` so a missing last success is not stored as `null`. The report lists every test document that has a `report`, so a failed test keeps its row during a repeat run.

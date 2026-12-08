@@ -4,6 +4,8 @@
 
 **Serial group**: a `describe` (or file) in serial mode, stored and scheduled as one entry. Its tests are the group's children; each reports the group's test ID and is told apart by its title path.
 
+**Batch**: the tests a shard claims together and runs in one Playwright process; the batch mode decides how many. Core claims them in [batch-claimer.ts](packages/core/src/batch/batch-claimer.ts).
+
 **Batch outcome**: the final status and duration of each entry in a batch, decided from every child's last result when Playwright exits; an entry that did not report all its runs fails. Core decides it in [batch-outcome.ts](packages/core/src/runner/batch-outcome.ts).
 
 **Result recording**: applying one test result to the test history, which gives the new EMA, the trimmed history and the test's report row. Core does it in [result-recording.ts](packages/core/src/adapters/result-recording.ts); an adapter only loads and stores the test history atomically.

@@ -33,5 +33,5 @@ Three problems with the scripts were found later:
 
 - Popping a test and recording its claim is one atomic step, so two shards cannot receive the same test.
 - A script that decodes and re-encodes an item or the config is a bug, even if a test with non-empty arrays passes. Keep new state in separate keys.
-- The counter decrement is a separate command after the claim script, so the counters can lag behind the queue for a moment. The auto batch handler treats them as an estimate ([0016](0016-auto-batch-mode.md)).
+- The counter decrement is a separate command after the claim script, so the counters can lag behind the queue for a moment. The auto batch mode treats them as an estimate ([0016](0016-auto-batch-mode.md)).
 - See the Redis section of [adapters.md](../architecture/adapters.md).

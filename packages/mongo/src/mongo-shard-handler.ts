@@ -26,15 +26,8 @@ export class MongoShardHandler implements ShardHandler {
         this.testsCollection = `${collectionNamePrefix}_tests`;
     }
 
-    async getNextTest(_config: TestRunConfig): Promise<TestItem | undefined> {
-        return this.claimNextTest(this.runContext.runId);
-    }
-
-    async getNextTestByProject(project: string): Promise<TestItem | undefined> {
-        return this.claimNextTest(this.runContext.runId, project);
-    }
-
-    private async claimNextTest(runId: string, project?: string): Promise<TestItem | undefined> {
+    async claimNextTest(project?: string): Promise<TestItem | undefined> {
+        const { runId } = this.runContext;
         const query = project
             ? { ...this.generateTestIdQuery(runId, TestStatus.Ready), 'meta.projects': project }
             : this.generateTestIdQuery(runId, TestStatus.Ready);

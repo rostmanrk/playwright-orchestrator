@@ -147,7 +147,7 @@ export function createHarness(getStorageOptions: () => string[]) {
                 config = await shardHandler.startShard();
                 return config;
             },
-            claim: () => shardHandler.getNextTest(config!),
+            claim: () => shardHandler.claimNextTest(),
             async claimAll(): Promise<TestItem[]> {
                 const tests: TestItem[] = [];
                 for (let test = await shard.claim(); test; test = await shard.claim()) tests.push(test);

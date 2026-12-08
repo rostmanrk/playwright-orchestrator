@@ -55,9 +55,9 @@ export function defineClaimingContract({ defineTests, createRun, openShard }: Ha
 
             const firefox: TestItem[] = [];
             for (
-                let test = await shard.shardHandler.getNextTestByProject('firefox');
+                let test = await shard.shardHandler.claimNextTest('firefox');
                 test;
-                test = await shard.shardHandler.getNextTestByProject('firefox')
+                test = await shard.shardHandler.claimNextTest('firefox')
             ) {
                 firefox.push(test);
             }

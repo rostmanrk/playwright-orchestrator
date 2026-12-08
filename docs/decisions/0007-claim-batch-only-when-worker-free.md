@@ -10,7 +10,7 @@ Date: 2026-12-06
 
 ## Context
 
-A shard runs up to `config.workers` Playwright processes at the same time, one for each batch. The loop in `runBatches` in [batch-loop.ts](../../packages/core/src/runner/batch-loop.ts) decides when to ask the batch handler for the next batch. Claiming a batch removes its tests from the shared queue ([0006](0006-claims-and-heartbeat-dead-shard-detection.md)).
+A shard runs up to `config.workers` Playwright processes at the same time, one for each batch. The loop in `runBatches` in [batch-loop.ts](../../packages/core/src/runner/batch-loop.ts) decides when to ask [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts) for the next batch. Claiming a batch removes its tests from the shared queue ([0006](0006-claims-and-heartbeat-dead-shard-detection.md)).
 
 Three problems were found in this loop, each fixed by its own commit:
 
@@ -31,6 +31,6 @@ The loop claims in this way:
 
 - No batch waits in the shard's memory while it holds tests other shards could run. Work is spread by demand: a shard with a free worker pulls, and a shard without one does not.
 - After a failure the shard still reaches `finishShard` and the report contains every claimed test. The cost is that a failed shard keeps running its other batches to the end before it exits.
-- The claim happens one batch at a time, in order, inside the loop. The batch handler issues several `getNextTest` calls for one batch ([0016](0016-auto-batch-mode.md)), and these are not parallel.
+- The claim happens one batch at a time, in order, inside the loop. The batch claimer issues several `claimNextTest` calls for one batch ([0016](0016-auto-batch-mode.md)), and these are not parallel.
 - The loop is covered by [batch-loop.test.ts](../../tests/unit/batch-loop.test.ts). Any change to it has to keep the two rules above: claim only with a free slot, and wait for running batches after an error.
 - The flow is described in [shard-lifecycle.md](../architecture/shard-lifecycle.md).

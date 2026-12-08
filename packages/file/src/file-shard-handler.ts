@@ -104,14 +104,8 @@ export class FileShardHandler implements ShardHandler {
         });
     }
 
-    async getNextTest(_config: TestRunConfig): Promise<TestItem | undefined> {
-        const { runId } = this.runContext;
-        return this.popNextTest(runId);
-    }
-
-    async getNextTestByProject(project: string): Promise<TestItem | undefined> {
-        const { runId } = this.runContext;
-        return this.popNextTest(runId, project);
+    async claimNextTest(project?: string): Promise<TestItem | undefined> {
+        return this.popNextTest(this.runContext.runId, project);
     }
 
     async heartbeat(): Promise<void> {

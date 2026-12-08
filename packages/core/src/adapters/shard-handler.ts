@@ -1,5 +1,10 @@
 import type { TestItem, TestRunConfig } from '../types/adapters.js';
 
+export interface RemainingCounters {
+    remainingCount: number;
+    remainingTime: number;
+}
+
 export interface ShardHandler {
     /**
      * Records the shard, or refreshes the record of a shard with the same id, with `aliveUntil` from `getAliveUntil`.
@@ -8,10 +13,12 @@ export interface ShardHandler {
      */
     startShard(): Promise<TestRunConfig>;
     finishShard(): Promise<void>;
-    /** Claims the next test, recording the current shard in `meta.shardId` */
-    getNextTest(config: TestRunConfig): Promise<TestItem | undefined>;
-    getNextTestByProject(project: string): Promise<TestItem | undefined>;
+    /**
+     * Claims the next test, or with `project` the next test of that project, recording the current shard in
+     * `meta.shardId`. Called after `startShard`.
+     */
+    claimNextTest(project?: string): Promise<TestItem | undefined>;
     /** Moves the current shard's `aliveUntil` forward, so its claimed tests are not queued again while it runs */
     heartbeat(): Promise<void>;
-    getRemainingCounters(): Promise<{ remainingCount: number; remainingTime: number }>;
+    getRemainingCounters(): Promise<RemainingCounters>;
 }

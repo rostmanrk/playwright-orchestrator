@@ -1,5 +1,5 @@
 ---
-description: "Packages, the create and run flows, dependency injection, runtime plugins and the source tree."
+description: 'Packages, the create and run flows, dependency injection, runtime plugins and the source tree.'
 ---
 
 # Overview
@@ -39,7 +39,7 @@ The adapters are described in [adapters.md](adapters.md).
 3. The heartbeat starts ([heartbeat.ts](../../packages/core/src/runner/heartbeat.ts)). From here on `finishShard` always runs.
 4. Browser servers and web servers start in parallel ([browser-manager.ts](../../packages/core/src/runner/browser-manager.ts), [web-server-manager.ts](../../packages/core/src/runner/web-server-manager.ts)). A temporary Playwright config is written that disables the web server, global setup and project dependencies, and points projects at the browser servers.
 5. [GlobalSetupManager](../../packages/core/src/runner/global-setup-manager.ts) runs global setup and the setup projects. Its teardown runs even if setup fails part way.
-6. The batch loop ([batch-loop.ts](../../packages/core/src/runner/batch-loop.ts)) claims batches while a worker slot is free. The batch handler (`--batch-mode`) claims tests through the `ShardHandler`. See [scheduling.md](scheduling.md).
+6. The batch loop ([batch-loop.ts](../../packages/core/src/runner/batch-loop.ts)) claims batches while a worker slot is free. [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts) claims each batch through the `ShardHandler`, sized by `--batch-mode`. See [scheduling.md](scheduling.md).
 7. For each batch, [run-playwright.ts](../../packages/core/src/helpers/run-playwright.ts) spawns `playwright test` with `--workers 1` and two reporters: `blob` and [test-result-reporter](../../packages/core/src/playwright-tools/test-result-reporter.ts). The reporter prints one JSON line per test begin and end.
 8. [TestEventHandler](../../packages/core/src/runner/test-event-handler.ts) parses the lines and feeds them to [BatchOutcome](../../packages/core/src/runner/batch-outcome.ts). When Playwright exits, the batch outcome decides each test's status and the handler saves the results through the adapter. See [test-status.md](test-status.md).
 9. After the loop, teardown runs, the summary is printed and `finishShard` marks the run finished.
@@ -50,7 +50,7 @@ Running `run` on a finished run starts a repeat run: failed tests, tests whose s
 
 - [command-hoc.ts](../../packages/core/src/commands/command-hoc.ts) `handle()` creates an Inversify container for each command invocation. When the command ends it calls `unbindAllAsync`, which runs `@preDestroy` hooks. This is how browsers, web servers, database pools and clients are closed. On an error, `handle()` writes the full error to a private log file in the temp directory ([ADR 0015](../decisions/0015-private-complete-error-logs.md)).
 - Tokens are in [symbols.ts](../../packages/core/src/symbols.ts) (`SYMBOLS`).
-- `run` binds its services in `registerServices()` in [run.ts](../../packages/core/src/commands/run.ts). The four batch handlers are bound by name (`BatchMode`) and resolved through `BatchHandlerFactory`.
+- `run` binds its services in `registerServices()` in [run.ts](../../packages/core/src/commands/run.ts). The batch modes are policy functions inside [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts), which is bound once.
 - The adapter's `register` function binds `Adapter`, `Initializer`, `ShardHandler` and `TestRunCreator`.
 
 Why a container per command and runtime plugins: [ADR 0014](../decisions/0014-per-command-di-container-runtime-plugins.md).
@@ -70,7 +70,7 @@ Adding an adapter is covered in [adapters.md](adapters.md#adding-a-storage-adapt
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | [commands/](../../packages/core/src/commands)                 | CLI commands (`init`, `create`, `run`, `create-report`), the `handle()` wrapper |
 | [runner/](../../packages/core/src/runner)                     | `TestRunner`, event handler, browser, web server and global setup managers      |
-| [batch/](../../packages/core/src/batch)                       | Batch handlers for `off`, `count`, `time` and `auto`                            |
+| [batch/](../../packages/core/src/batch)                       | Batch claimer with the `off`, `count`, `time` and `auto` policies               |
 | [adapters/](../../packages/core/src/adapters)                 | Adapter interfaces, result recording, `BaseTestRunCreator`, run info loader     |
 | [helpers/](../../packages/core/src/helpers)                   | Test IDs, test list, grep patterns, spawning Playwright, claims, signals        |
 | [playwright-tools/](../../packages/core/src/playwright-tools) | Code that runs inside Playwright: reporters, `RunBuilder`, `annotations.cts`    |

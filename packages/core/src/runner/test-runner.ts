@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import * as uuid from 'uuid';
 import { injectable, inject } from 'inversify';
 import type { ShardHandler } from '../adapters/shard-handler.js';
-import type { BatchHandlerFactory } from '../commands/run.js';
+import { BatchClaimer } from '../batch/batch-claimer.js';
 import { BrowserManager } from './browser-manager.js';
 import { WebServerManager } from './web-server-manager.js';
 import { GlobalSetupManager } from './global-setup-manager.js';
@@ -34,7 +34,7 @@ export class TestRunner {
         @inject(SYMBOLS.BrowserManager) private readonly browserManager: BrowserManager,
         @inject(SYMBOLS.WebServerManager) private readonly webServerManager: WebServerManager,
         @inject(SYMBOLS.GlobalSetupManager) private readonly globalSetupManager: GlobalSetupManager,
-        @inject(SYMBOLS.BatchHandlerFactory) private readonly batchHandlerFactory: BatchHandlerFactory,
+        @inject(SYMBOLS.BatchClaimer) private readonly batchClaimer: BatchClaimer,
         @inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter,
         @inject(SYMBOLS.TestEventHandlerFactory) private readonly testEventHandlerFactory: TestEventHandlerFactory,
         @inject(SYMBOLS.PlaywrightConfigLoader) private readonly configLoader: PlaywrightConfigLoader,
@@ -109,11 +109,10 @@ export class TestRunner {
             this.reporter.warn(`Received ${signal}, stopping running tests. Send it again to exit immediately.`);
             this.interruption.abort();
         });
-        const batchHandler = this.batchHandlerFactory(config.options.batchMode);
         try {
             await runBatches({
                 workers: config.workers,
-                claimNextBatch: () => batchHandler.getNextBatch(config),
+                claimNextBatch: () => this.batchClaimer.claimNextBatch(config),
                 runBatch: (batch, batchNumber) => this.runTestBatch(batch, config, browsers, batchNumber),
                 signal: this.interruption.signal,
                 reportError: (message) => this.reporter.error(message),

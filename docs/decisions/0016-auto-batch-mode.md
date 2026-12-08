@@ -16,9 +16,9 @@ The first batch modes were `off` (one test), `count` (a fixed number of tests) a
 
 ## Decision
 
-[AutoBatchHandler](../../packages/core/src/batch/auto-batch-handler.ts) sizes each batch from two counters that every adapter keeps in the run config: `remainingCount` (tests still in the queue) and `remainingTime` (the sum of their `ema`). The handler was first called `SmartBatchHandler` (commit e50fc40) and was renamed with the mode in ff80ed0.
+The `auto` policy in [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts) sizes each batch from two counters that every adapter keeps in the run config: `remainingCount` (tests still in the queue) and `remainingTime` (the sum of their `ema`). It began as the `SmartBatchHandler` class (commit e50fc40), was renamed `AutoBatchHandler` with the mode in ff80ed0, and later became a policy function of the batch claimer.
 
-For each batch the handler:
+For each batch the policy:
 
 1. Reads the counters once, with `getRemainingCounters`, before it claims anything (commit 8f4b219). Earlier versions read them before every test they added.
 2. Claims the first test with no checks.
@@ -42,7 +42,7 @@ Every adapter keeps the counters:
 ## Consequences
 
 - The sizes depend on the `ema` values in the queue. They include the failure weight ([0001](0001-ema-longest-first-with-failure-weight.md)) and the estimates for tests with no history ([0002](0002-estimate-new-tests-from-medians.md)), which is the reason commit 80a6e6b replaced the timeout fallback: a few new tests at their timeout inflated `remainingTime`.
-- The counters are an estimate. Other shards claim while a batch is built, and the handler does not see those claims until its next batch.
+- The counters are an estimate. Other shards claim while a batch is built, and the policy does not see those claims until its next batch.
 - Every new adapter must implement the counters, and an adapter that gets them wrong gives wrong batch sizes and no error.
 - The formula is not configurable. A user who wants different sizes uses `count` or `time`.
-- Tests: [batch-handlers.test.ts](../../tests/unit/batch-handlers.test.ts). The description of the modes is in [scheduling.md](../architecture/scheduling.md).
+- Tests: [batch-claimer.test.ts](../../tests/unit/batch-claimer.test.ts). The description of the modes is in [scheduling.md](../architecture/scheduling.md).

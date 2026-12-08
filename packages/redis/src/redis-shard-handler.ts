@@ -40,6 +40,8 @@ export class RedisShardHandler implements ShardHandler {
     private readonly _namePrefix: string;
     private readonly connection: RedisConnection;
     private readonly ttl: number;
+    /** The run's project names, loaded by `startShard`, for the per-project queue keys */
+    private projectNames: string[] = [];
 
     constructor(
         @inject(REDIS_CONFIG) { namePrefix, ttl }: CreateArgs,
@@ -50,7 +52,11 @@ export class RedisShardHandler implements ShardHandler {
         this.connection = connection;
         this.ttl = ttl * 24 * 60 * 60;
     }
-    async getNextTestByProject(project: string): Promise<TestItem | undefined> {
+    async claimNextTest(project?: string): Promise<TestItem | undefined> {
+        return project ? this.claimFromProjectQueue(project) : this.claimFromAnyQueue();
+    }
+
+    private async claimFromProjectQueue(project: string): Promise<TestItem | undefined> {
         const { runId } = this.runContext;
         const client = await this.connection.getClient();
         const script = `${RECORD_CLAIM}
@@ -73,7 +79,7 @@ return nil`;
         return test;
     }
 
-    async getNextTest(config: TestRunConfig): Promise<TestItem | undefined> {
+    private async claimFromAnyQueue(): Promise<TestItem | undefined> {
         const { runId } = this.runContext;
         const script = `${RECORD_CLAIM}
 local item = redis.call('LPOP', KEYS[3])
@@ -105,7 +111,7 @@ return nil`;
                 this.claimedKey(runId),
                 this.claimedShardsKey(runId),
                 primaryKey,
-                ...config.projects.map((project) => `${primaryKey}:${project.name}`),
+                ...this.projectNames.map((project) => `${primaryKey}:${project}`),
             ],
             arguments: [String(this.ttl), this.runContext.shardId],
         })) as string | null;
@@ -199,7 +205,9 @@ return 1`;
                 .expire(shardsKey, this.ttl);
         }
         await multi.exec();
-        return this.loadConfig();
+        const config = await this.loadConfig();
+        this.projectNames = config.projects.map((project) => project.name);
+        return config;
     }
 
     private async getDeadShardIds(runId: string): Promise<string[]> {
