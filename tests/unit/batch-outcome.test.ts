@@ -21,6 +21,14 @@ function outcomeOf(outcome: BatchOutcome, testId: string) {
     return outcome.finish().find(({ test }) => test.testId === testId)!;
 }
 
+describe('BatchOutcome — setup', () => {
+    it('throws when a test names a project the run config does not have', () => {
+        const test = makeTestItem('foo', { meta: { projects: ['firefox'] } });
+
+        expect(() => makeOutcome([test])).toThrow('Test foo names project firefox');
+    });
+});
+
 describe('BatchOutcome — events', () => {
     it('ignores events of a test outside the batch', () => {
         const outcome = makeOutcome([makeTestItem('foo')]);

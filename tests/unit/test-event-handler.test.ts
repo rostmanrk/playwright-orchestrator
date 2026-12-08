@@ -108,6 +108,7 @@ describe('PlaywrightTestEventHandler — exit', () => {
         const allReported = await onExit(1);
 
         expect(allReported).toBe(true);
+        expect(adapter.recordTestResult).toHaveBeenCalledTimes(2);
         const saved = vi
             .mocked(adapter.recordTestResult)
             .mock.calls.map(([, test, record]) => [test.testId, record(EMPTY_TEST_HISTORY).report]);
