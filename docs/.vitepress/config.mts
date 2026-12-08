@@ -5,6 +5,7 @@ import { githubLinks, rewriteMarkdownOutput } from './github-links.js';
 import { adrSidebarItems } from './sidebar.js';
 
 const repoUrl = 'https://github.com/rostmanrk/playwright-orchestrator';
+const blobUrl = `${repoUrl}/blob/${process.env.DOCS_REF || 'main'}`;
 const repoRoot = resolve(import.meta.dirname, '../..');
 const siteOrigin = 'https://rostmanrk.github.io';
 const base = '/playwright-orchestrator/';
@@ -19,7 +20,7 @@ export default defineConfig({
     rewrites: { 'README.md': 'developers.md' },
     markdown: {
         config(md) {
-            md.use(githubLinks, { repoRoot, blobUrl: `${repoUrl}/blob/main` });
+            md.use(githubLinks, { repoRoot, blobUrl });
             md.use(copyOrDownloadAsMarkdownButtons);
         },
     },
@@ -37,7 +38,7 @@ export default defineConfig({
     buildEnd(siteConfig) {
         rewriteMarkdownOutput(siteConfig.outDir, {
             repoRoot,
-            blobUrl: `${repoUrl}/blob/main`,
+            blobUrl,
             siteUrl: `${siteOrigin}${base.slice(0, -1)}`,
         });
     },

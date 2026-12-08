@@ -1,0 +1,25 @@
+{
+    "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+    "include-component-in-tag": false,
+    "pull-request-title-pattern": "chore: release ${version}",
+    "changelog-sections": [
+        { "type": "feat", "section": "Features" },
+        { "type": "fix", "section": "Bug Fixes" },
+        { "type": "perf", "section": "Performance" },
+        { "type": "revert", "section": "Reverts" }
+    ],
+    "packages": {
+        ".": {
+            "release-type": "node",
+            "extra-files": [
+                { "type": "json", "path": "packages/core/package.json", "jsonpath": "$.version" },
+                { "type": "json", "path": "packages/dynamo-db/package.json", "jsonpath": "$.version" },
+                { "type": "json", "path": "packages/file/package.json", "jsonpath": "$.version" },
+                { "type": "json", "path": "packages/mongo/package.json", "jsonpath": "$.version" },
+                { "type": "json", "path": "packages/mysql/package.json", "jsonpath": "$.version" },
+                { "type": "json", "path": "packages/pg/package.json", "jsonpath": "$.version" },
+                { "type": "json", "path": "packages/redis/package.json", "jsonpath": "$.version" }
+            ]
+        }
+    }
+}
