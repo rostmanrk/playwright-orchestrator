@@ -21,7 +21,7 @@ Before commit 1ecf478 the tests of such a batch were never saved. The commit mes
 
 ## Decision
 
-[TestEventHandler](../../packages/core/src/runner/test-event-handler.ts) compares, in `onExit`, the number of distinct child tests that reported a result with the number it expected (children of a serial group multiplied by the repeat count of each project). A test that reported fewer is:
+[BatchOutcome](../../packages/core/src/runner/batch-outcome.ts) compares, when Playwright has exited, the number of distinct child tests that reported a result with the number it expected (children of a serial group multiplied by the repeat count of each project). A test that reported fewer is:
 
 - logged with its test ID and the Playwright exit code,
 - marked failed in the terminal output,

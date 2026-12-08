@@ -69,4 +69,4 @@ This is less exact than a test list, which is why the runner warns.
 
 ## Tests that never run
 
-If no test matches, Playwright still exits with code 0. It also exits without a result for a test when it crashes or a worker is killed. The runner does not trust the exit code. [TestEventHandler](../../packages/core/src/runner/test-event-handler.ts) counts the results it received for each test and saves the tests that did not report all of theirs as failed. See [test-status.md](test-status.md) and [ADR 0004](../decisions/0004-missing-results-saved-as-failed.md).
+If no test matches, Playwright still exits with code 0. It also exits without a result for a test when it crashes or a worker is killed. The runner does not trust the exit code. [BatchOutcome](../../packages/core/src/runner/batch-outcome.ts) counts the results received for each test and fails the tests that did not report all of theirs. See [test-status.md](test-status.md) and [ADR 0004](../decisions/0004-missing-results-saved-as-failed.md).

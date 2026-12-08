@@ -21,7 +21,7 @@ A queue entry is not always one Playwright test. It can be a serial group of sev
 
 ## Decision
 
-[TestEventHandler](../../packages/core/src/runner/test-event-handler.ts) only collects events while Playwright runs. It decides and saves the status of every test of the batch once, in `onExit`, when the Playwright process has exited and the results are final.
+[BatchOutcome](../../packages/core/src/runner/batch-outcome.ts) only collects events while Playwright runs. [TestEventHandler](../../packages/core/src/runner/test-event-handler.ts) asks it for the status of every test of the batch and saves it once, in `onExit`, when the Playwright process has exited and the results are final.
 
 `computeStatus` groups the collected results by project, then by repeat (`repeatEachIndex`), then by child test (a serial group's member, or the test itself), and keeps the last result of each child. Then:
 
@@ -40,5 +40,5 @@ The handler also uses the results to show progress, but status shown during the 
 - A result is saved only after the batch's Playwright process exits. A shard that dies mid-batch saves nothing for that batch, which is the situation [0006](0006-claims-and-heartbeat-dead-shard-detection.md) covers.
 - The saved duration is the sum of every reported result of the test, including retries.
 - The shard summary and the saved status use the same function, so they agree.
-- The decision depends on Playwright's `ok()` semantics. If Playwright changes how it reports skipped or interrupted tests, [test-event-handler.test.ts](../../tests/unit/test-event-handler.test.ts) is the place to update first.
+- The decision depends on Playwright's `ok()` semantics. If Playwright changes how it reports skipped or interrupted tests, [batch-outcome.test.ts](../../tests/unit/batch-outcome.test.ts) is the place to update first.
 - The full flow is in [test-status.md](../architecture/test-status.md).
