@@ -40,7 +40,7 @@ For every entry the batch outcome computes how many child runs it expects: the n
 
 The effects:
 
-- An error is printed for each such test, naming the exit code, or the start error when Playwright did not start.
+- An error is printed for each such test, naming the exit code, the start error when Playwright did not start, or that the shard was interrupted.
 - The test appears as failed in the reports instead of being missing.
 - A repeat run queues it again, because it is failed.
 - The batch is marked as failed in the console output.

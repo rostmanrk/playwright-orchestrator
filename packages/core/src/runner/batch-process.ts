@@ -26,6 +26,14 @@ export interface BatchContext {
     signal: AbortSignal;
 }
 
+/** How Playwright ended: `exitCode` is `null` when it did not exit normally */
+interface PlaywrightEnd {
+    exitCode: number | null;
+    startError?: Error;
+    /** The shard was interrupted before Playwright exited normally */
+    interrupted?: boolean;
+}
+
 interface RunningBatch {
     name: string;
     config: TestRunConfig;
@@ -90,7 +98,7 @@ export class BatchProcess {
             );
         } catch (error) {
             // The test list could not be written or Playwright did not start: save the batch's tests as failed
-            return await this.finish(batch, null, toError(error));
+            return await this.finish(batch, { exitCode: null, startError: toError(error) });
         } finally {
             // A file left behind is removed again on exit
             await rm(testListFile, { force: true }).then(
@@ -98,7 +106,7 @@ export class BatchProcess {
                 () => {},
             );
         }
-        return this.finish(batch, exitCode);
+        return this.finish(batch, { exitCode, interrupted: exitCode === null && signal.aborted });
     }
 
     private startBatch(tests: TestItem[], batchNumber: number, config: TestRunConfig): RunningBatch {
@@ -199,10 +207,11 @@ export class BatchProcess {
     }
 
     /**
-     * Saves the batch's results, then marks the batch failed when `startError` is given, a result cannot be saved
-     * or a test did not report. `exitCode` is `null` when Playwright did not exit normally.
+     * Saves the batch's results, then marks the batch failed when Playwright did not start, a result cannot be
+     * saved or a test did not report.
      */
-    private async finish(batch: RunningBatch, exitCode: number | null, startError?: Error): Promise<BatchResult> {
+    private async finish(batch: RunningBatch, end: PlaywrightEnd): Promise<BatchResult> {
+        const { startError } = end;
         let outcomes: BatchEntryOutcome[];
         try {
             outcomes = batch.outcome.finish();
@@ -210,9 +219,7 @@ export class BatchProcess {
             this.reporter.batchFinished(batch.name, false);
             return { outcomes: [], error: toError(finishError) };
         }
-        const saves = await Promise.allSettled(
-            outcomes.map((outcome) => this.saveEntry(batch, outcome, exitCode, startError)),
-        );
+        const saves = await Promise.allSettled(outcomes.map((outcome) => this.saveEntry(batch, outcome, end)));
         const saveFailure = saves.find((save) => save.status === 'rejected');
         if (saveFailure) {
             this.reporter.batchFinished(batch.name, false);
@@ -224,19 +231,10 @@ export class BatchProcess {
         return startError ? { outcomes, error: startError } : { outcomes };
     }
 
-    private async saveEntry(
-        batch: RunningBatch,
-        outcome: BatchEntryOutcome,
-        exitCode: number | null,
-        startError: Error | undefined,
-    ) {
+    private async saveEntry(batch: RunningBatch, outcome: BatchEntryOutcome, end: PlaywrightEnd) {
         const { test, status, duration, unreported, childIds } = outcome;
         if (unreported) {
-            this.reporter.error(
-                startError
-                    ? `Test ${test.testId} did not run because the batch did not start: ${startError.message}. Marking it as failed.`
-                    : `Test ${test.testId} did not report a result before Playwright exited with code ${exitCode}. Marking it as failed.`,
-            );
+            this.reporter.error(`${unreportedReason(test, end)} Marking it as failed.`);
             for (const childId of childIds) {
                 this.reporter.childSettled(test, childId, false);
             }
@@ -248,4 +246,10 @@ export class BatchProcess {
         );
         this.reporter.entryFinished(test, entryPassed(outcome));
     }
+}
+
+function unreportedReason({ testId }: TestItem, { exitCode, startError, interrupted }: PlaywrightEnd): string {
+    if (startError) return `Test ${testId} did not run because the batch did not start: ${startError.message}.`;
+    if (interrupted) return `Test ${testId} did not report a result before the shard was interrupted.`;
+    return `Test ${testId} did not report a result before Playwright exited with code ${exitCode}.`;
 }

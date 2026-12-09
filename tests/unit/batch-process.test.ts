@@ -43,7 +43,7 @@ function makePlaywrightCli({
     lines = [],
     exitCode = 0,
     error,
-}: { supportsTestList?: boolean; lines?: string[]; exitCode?: number; error?: Error } = {}) {
+}: { supportsTestList?: boolean; lines?: string[]; exitCode?: number | null; error?: Error } = {}) {
     const runs: PlaywrightRun[] = [];
     const playwrightCli: PlaywrightCli = {
         supportsTestList,
@@ -424,6 +424,21 @@ describe('BatchProcess — results', () => {
         expect(result).toEqual({ outcomes: [], error });
         expect(runs).toEqual([]);
         expect(adapter.recordTestResult).not.toHaveBeenCalled();
+    });
+
+    it('saves a test that did not report as failed, logging that the shard was interrupted', async () => {
+        const interruption = new AbortController();
+        interruption.abort();
+
+        const { result, errors } = await runBatch([makeTestItem('foo')], {
+            signal: interruption.signal,
+            playwright: makePlaywrightCli({ exitCode: null }),
+        });
+
+        expect(result).toEqual({
+            outcomes: [expect.objectContaining({ status: TestStatus.Failed, unreported: true })],
+        });
+        expect(errors).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/foo.*shard was interrupted/));
     });
 });
 
