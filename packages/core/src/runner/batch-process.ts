@@ -154,10 +154,14 @@ export class BatchProcess {
             this.reporter.error(`Failed to parse test report event`);
             return;
         }
-        if (event.type === 'begin') {
-            this.handleBegin(batch, event);
-        } else if (event.type === 'end') {
-            this.handleEnd(batch, event);
+        try {
+            if (event.type === 'begin') {
+                this.handleBegin(batch, event);
+            } else if (event.type === 'end') {
+                this.handleEnd(batch, event);
+            }
+        } catch (error) {
+            this.reporter.error(`Failed to handle test report event: ${toError(error).message}`);
         }
     }
 

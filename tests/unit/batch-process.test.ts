@@ -299,6 +299,16 @@ describe('BatchProcess — progress', () => {
         expect(errors).toHaveBeenCalledWith('Failed to parse test report event');
         expect(errors).toHaveBeenCalledWith(expect.stringContaining('other'));
     });
+
+    it('reports a line that is not an event and goes on with the batch', async () => {
+        const lines = ['null', '{"type":"begin"}', ...reported({ testId: 'foo' })];
+
+        const { result, errors } = await runBatch([makeTestItem('foo')], { playwright: makePlaywrightCli({ lines }) });
+
+        expect(errors).toHaveBeenCalledTimes(2);
+        expect(errors).toHaveBeenCalledWith(expect.stringContaining('Failed to handle test report event'));
+        expect(result).toEqual({ outcomes: [expect.objectContaining({ status: TestStatus.Passed })] });
+    });
 });
 
 describe('BatchProcess — results', () => {
