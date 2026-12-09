@@ -70,7 +70,7 @@ while true:
 - `workers` is the Playwright `workers` value from the config.
 - When claiming throws, or a batch fails, the error is stored and no new batch is claimed. Batches that are already running are allowed to finish, because their tests are off the queue and would be lost unless their results are saved.
 - After the loop the first error is thrown, and the others are logged as `Batch failed: ...`.
-- If a batch's test-list file cannot be written, or Playwright cannot be started (`PlaywrightCli.run` rejects), [BatchProcess](../../packages/core/src/runner/batch-process.ts) calls the event handler's exit function with no exit code and the error first, which saves every test of the batch as failed, and then rethrows.
+- If a batch's test-list file cannot be written, or Playwright cannot be started (`PlaywrightCli.run` rejects), [BatchProcess](../../packages/core/src/runner/batch-process.ts) calls the event handler's exit function with no exit code and the error, which saves every test of the batch as failed. `BatchProcess.run` never rejects: it returns the saved outcomes with the error, also when a result cannot be saved. When the event handler cannot be created, nothing is saved and the tests stay claimed until a repeat run queues them again. The runner keeps the outcomes for the summary, then throws the error into the batch loop.
 
 ## Setup and teardown
 

@@ -4,6 +4,7 @@ import logUpdate from 'log-update';
 import { TestItem } from '../types/adapters.js';
 import { formatElapsed } from '../reporters/helpers.js';
 import { injectable } from 'inversify';
+import { entryPassed, type BatchEntryOutcome } from './batch-outcome.js';
 
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 const IS_TTY = process.stdout.isTTY === true;
@@ -31,8 +32,6 @@ interface BatchState {
 
 @injectable()
 export class TestExecutionReporter {
-    private readonly failedTests: TestItem[] = [];
-    private readonly succeedTests: TestItem[] = [];
     private readonly runningBatches = new Map<string, BatchState>(); // batchName -> state
     private readonly testBatchMap = new Map<string, string>(); // testId -> batchName
     private readonly loadingTasks = new Set<string>();
@@ -47,14 +46,13 @@ export class TestExecutionReporter {
         }, 80);
     }
 
-    addBatch(name: string, run: Promise<any>) {
+    batchStarted(name: string) {
         if (this.runningBatches.has(name)) return;
         this.runningBatches.set(name, { startTime: Date.now(), groups: new Map() });
-        run.then(() => this.finishBatch(name)).catch(() => this.failBatch(name));
         if (IS_TTY) logUpdate(this.renderLines());
     }
 
-    addGroup(batchName: string, test: TestItem, run: Promise<any>) {
+    entryStarted(batchName: string, test: TestItem) {
         const batch = this.runningBatches.get(batchName);
         if (!batch) throw new Error(`Unknown batch: ${batchName}`);
         if (batch.groups.has(test.testId)) return;
@@ -65,32 +63,51 @@ export class TestExecutionReporter {
             resumedAt: null,
         });
         this.testBatchMap.set(test.testId, batchName);
-        run.then(() => this.finishGroup(batchName, test)).catch(() => this.failGroup(batchName, test));
         if (IS_TTY) logUpdate(this.renderLines());
     }
 
-    addTest(test: TestItem, subId: string, displayName: string, run: Promise<any>) {
-        const batchName = this.testBatchMap.get(test.testId);
-        if (!batchName) throw new Error(`Unknown group: ${test.testId}`);
-        const group = this.runningBatches.get(batchName)!.groups.get(test.testId)!;
-        run.then(() => this.updateSubTestState(test.testId, subId, true)).catch(() =>
-            this.updateSubTestState(test.testId, subId, false),
-        );
-        if (this.countRunning(group) === 0) {
-            group.resumedAt = Date.now();
-        }
-        group.subTests.set(subId, { startTime: Date.now(), displayName: displayName });
-        if (IS_TTY) logUpdate(this.renderLines());
-    }
-
-    updateTestDisplayName(testId: string, subId: string, displayName: string) {
-        const batchName = this.testBatchMap.get(testId);
-        if (!batchName) return;
-        const sub = this.runningBatches.get(batchName)?.groups.get(testId)?.subTests.get(subId);
+    /** Adds the child, or renames it when it starts again for a retry */
+    childStarted(test: TestItem, childId: string, displayName: string) {
+        const group = this.findGroup(test.testId);
+        if (!group) throw new Error(`Unknown group: ${test.testId}`);
+        const sub = group.subTests.get(childId);
         if (sub) {
             sub.displayName = displayName;
-            if (IS_TTY) logUpdate(this.renderLines());
+        } else {
+            if (this.countRunning(group) === 0) {
+                group.resumedAt = Date.now();
+            }
+            group.subTests.set(childId, { startTime: Date.now(), displayName });
         }
+        if (IS_TTY) logUpdate(this.renderLines());
+    }
+
+    /** Ignored for a child that already settled */
+    childSettled(test: TestItem, childId: string, ok: boolean) {
+        const group = this.findGroup(test.testId);
+        const sub = group?.subTests.get(childId);
+        if (!group || !sub || sub.endTime !== undefined) return;
+        sub.endTime = Date.now();
+        sub.ok = ok;
+        if (this.countRunning(group) === 0 && group.resumedAt !== null) {
+            group.accumulatedMs += Date.now() - group.resumedAt;
+            group.resumedAt = null;
+        }
+        if (IS_TTY) logUpdate(this.renderLines());
+    }
+
+    entryFinished(test: TestItem, ok: boolean) {
+        const group = this.findGroup(test.testId);
+        if (group) {
+            group.endTime = Date.now();
+            group.ok = ok;
+        }
+        if (IS_TTY) logUpdate(this.renderLines());
+    }
+
+    batchFinished(name: string, ok: boolean) {
+        if (!this.runningBatches.has(name)) return;
+        this.persistAndRemoveBatch(name, ok ? chalk.green('✓') : chalk.red('✗'));
     }
 
     addLoading(message: string, run: Promise<any>) {
@@ -99,22 +116,10 @@ export class TestExecutionReporter {
         if (IS_TTY) logUpdate(this.renderLines());
     }
 
-    private updateSubTestState(testId: string, subId: string, ok: boolean) {
+    private findGroup(testId: string): GroupState | undefined {
         const batchName = this.testBatchMap.get(testId);
-        if (!batchName) return;
-        const group = this.runningBatches.get(batchName)?.groups.get(testId);
-        if (!group) return;
-        const sub = group.subTests.get(subId);
-        if (sub) {
-            sub.endTime = Date.now();
-            sub.ok = ok;
-            sub.displayName = subId;
-        }
-        if (this.countRunning(group) === 0 && group.resumedAt !== null) {
-            group.accumulatedMs += Date.now() - group.resumedAt;
-            group.resumedAt = null;
-        }
-        if (IS_TTY) logUpdate(this.renderLines());
+        if (!batchName) return undefined;
+        return this.runningBatches.get(batchName)?.groups.get(testId);
     }
 
     private countRunning(group: GroupState): number {
@@ -123,34 +128,6 @@ export class TestExecutionReporter {
             if (sub.endTime === undefined) n++;
         }
         return n;
-    }
-
-    private finishGroup(batchName: string, test: TestItem) {
-        this.succeedTests.push(test);
-        const group = this.runningBatches.get(batchName)?.groups.get(test.testId);
-        if (group) {
-            group.endTime = Date.now();
-            group.ok = true;
-        }
-        if (IS_TTY) logUpdate(this.renderLines());
-    }
-
-    private failGroup(batchName: string, test: TestItem) {
-        this.failedTests.push(test);
-        const group = this.runningBatches.get(batchName)?.groups.get(test.testId);
-        if (group) {
-            group.endTime = Date.now();
-            group.ok = false;
-        }
-        if (IS_TTY) logUpdate(this.renderLines());
-    }
-
-    private finishBatch(name: string) {
-        this.persistAndRemoveBatch(name, chalk.green('✓'));
-    }
-
-    private failBatch(name: string) {
-        this.persistAndRemoveBatch(name, chalk.red('✗'));
     }
 
     private persistAndRemoveBatch(name: string, batchIcon: string) {
@@ -198,17 +175,14 @@ export class TestExecutionReporter {
         log(`${chalk.red('error:')} ${message}`);
     }
 
-    hasFailed(): boolean {
-        return this.failedTests.length > 0;
-    }
-
-    printSummary() {
+    printSummary(outcomes: BatchEntryOutcome[]) {
+        const failedTests = outcomes.filter((outcome) => !entryPassed(outcome)).map(({ test }) => test);
         clearInterval(this.spinnerInterval);
         if (IS_TTY) logUpdate.clear();
         const lines = [
-            chalk.green(`Succeed: ${this.succeedTests.length}`),
-            chalk.red(`Failed: ${this.failedTests.length}:`),
-            ...this.failedTests.map((test) => chalk.red(`  - ${test.testId}`)),
+            chalk.green(`Succeed: ${outcomes.length - failedTests.length}`),
+            chalk.red(`Failed: ${failedTests.length}:`),
+            ...failedTests.map((test) => chalk.red(`  - ${test.testId}`)),
         ];
         console.log(
             boxen(lines.join('\n'), {

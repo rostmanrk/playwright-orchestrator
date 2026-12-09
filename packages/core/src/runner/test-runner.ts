@@ -18,10 +18,12 @@ import { registerOnExit, registerOnInterrupt } from '../helpers/register-on-exit
 import { PlaywrightConfigLoader } from '../helpers/playwright-config.js';
 import { runBatches } from './batch-loop.js';
 import { startHeartbeat } from './heartbeat.js';
+import { entryPassed, type BatchEntryOutcome } from './batch-outcome.js';
 
 @injectable()
 export class TestRunner {
     private cleanupFs = new Set<string>();
+    private readonly outcomes: BatchEntryOutcome[] = [];
     private readonly interruption = new AbortController();
 
     constructor(
@@ -66,10 +68,10 @@ export class TestRunner {
             await this.setupAndRunTests(config);
         } finally {
             await stopHeartbeat();
-            this.reporter.printSummary();
+            this.reporter.printSummary(this.outcomes);
             await this.shardHandler.finishShard();
         }
-        return !this.reporter.hasFailed();
+        return this.outcomes.every(entryPassed);
     }
 
     private async setupAndRunTests(config: TestRunConfig) {
@@ -110,8 +112,15 @@ export class TestRunner {
             await runBatches({
                 workers: config.workers,
                 claimNextBatch: () => this.batchClaimer.claimNextBatch(config),
-                runBatch: (batch, batchNumber) =>
-                    this.batchProcess.run(batch, batchNumber, { config, browsers, signal: this.interruption.signal }),
+                runBatch: async (batch, batchNumber) => {
+                    const result = await this.batchProcess.run(batch, batchNumber, {
+                        config,
+                        browsers,
+                        signal: this.interruption.signal,
+                    });
+                    this.outcomes.push(...result.outcomes);
+                    if (result.error) throw result.error;
+                },
                 signal: this.interruption.signal,
                 reportError: (message) => this.reporter.error(message),
             });

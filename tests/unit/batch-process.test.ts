@@ -1,18 +1,22 @@
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { BatchProcess } from '../../packages/core/src/runner/batch-process.js';
 import type { PlaywrightCli } from '../../packages/core/src/helpers/playwright-cli.js';
 import type { TestEventHandlerFactory } from '../../packages/core/src/runner/test-event-handler.js';
 import type { TestItem, TestRunConfig } from '../../packages/core/src/types/adapters.js';
 import { Grouping } from '../../packages/core/src/types/adapters.js';
 import { makeGrepPatterns } from '../../packages/core/src/helpers/regex.js';
+import { toError } from '../../packages/core/src/helpers/error.js';
+import { registerOnExit } from '../../packages/core/src/helpers/register-on-exit.js';
 import { makeConfig, makeTestItem } from '../utils/factories.js';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
     const fsPromises = await importOriginal<typeof import('node:fs/promises')>();
-    return { ...fsPromises, writeFile: vi.fn(fsPromises.writeFile) };
+    return { ...fsPromises, writeFile: vi.fn(fsPromises.writeFile), rm: vi.fn(fsPromises.rm) };
 });
+
+vi.mock('../../packages/core/src/helpers/register-on-exit.js', () => ({ registerOnExit: vi.fn() }));
 
 interface PlaywrightRun {
     args: string[];
@@ -48,9 +52,12 @@ function makePlaywrightCli({
     return { playwrightCli, runs };
 }
 
+/** An event handler whose exit returns the error it was given, like the real one */
 function makeEventHandler() {
     const onData = vi.fn();
-    const onExit = vi.fn().mockResolvedValue(undefined);
+    const onExit = vi.fn((_exitCode: number | null, error?: unknown) =>
+        Promise.resolve(error === undefined ? { outcomes: [] } : { outcomes: [], error: toError(error) }),
+    );
     const factory: TestEventHandlerFactory = vi.fn(() => ({ onData, onExit }));
     return { factory, onData, onExit };
 }
@@ -84,8 +91,8 @@ async function runBatch(
     } = {},
 ) {
     const batchProcess = makeBatchProcess(playwright.playwrightCli, eventHandler.factory);
-    await batchProcess.run(tests, 3, { config, browsers: { chrome: 'ws://browser' }, signal });
-    return { run: playwright.runs[0], ...eventHandler };
+    const result = await batchProcess.run(tests, 3, { config, browsers: { chrome: 'ws://browser' }, signal });
+    return { run: playwright.runs[0], result, ...eventHandler };
 }
 
 describe('BatchProcess — test selection', () => {
@@ -193,34 +200,64 @@ describe('BatchProcess — results', () => {
         expect(onData).toHaveBeenCalledWith('{"type":"begin"}', false);
     });
 
-    it("passes Playwright's exit code to the event handler", async () => {
-        const { onExit } = await runBatch([makeTestItem('foo')], {
+    it("passes Playwright's exit code to the event handler and returns its result", async () => {
+        const { onExit, result } = await runBatch([makeTestItem('foo')], {
             playwright: makePlaywrightCli({ exitCode: 1 }),
         });
 
         expect(onExit).toHaveBeenCalledExactlyOnceWith(1);
+        expect(result).toEqual({ outcomes: [] });
     });
 
-    it('saves the tests as failed and rethrows when Playwright does not start', async () => {
+    it('saves the tests as failed and returns the error when Playwright does not start', async () => {
         const error = new Error('spawn failed');
         const playwright = makePlaywrightCli({ error });
         const eventHandler = makeEventHandler();
 
-        await expect(runBatch([makeTestItem('foo')], { playwright, eventHandler })).rejects.toBe(error);
+        const { result } = await runBatch([makeTestItem('foo')], { playwright, eventHandler });
 
+        expect(result.error).toBe(error);
         expect(eventHandler.onExit).toHaveBeenCalledExactlyOnceWith(null, error);
         expect(existsSync(playwright.runs[0].args[1])).toBe(false);
     });
 
-    it('saves the tests as failed and rethrows when the test list cannot be written', async () => {
+    it('saves the tests as failed and returns the error when the test list cannot be written', async () => {
         const error = new Error('disk full');
         vi.mocked(writeFile).mockRejectedValueOnce(error);
         const playwright = makePlaywrightCli();
         const eventHandler = makeEventHandler();
 
-        await expect(runBatch([makeTestItem('foo')], { playwright, eventHandler })).rejects.toBe(error);
+        const { result } = await runBatch([makeTestItem('foo')], { playwright, eventHandler });
 
+        expect(result.error).toBe(error);
         expect(playwright.runs).toEqual([]);
         expect(eventHandler.onExit).toHaveBeenCalledExactlyOnceWith(null, error);
+    });
+
+    it('returns the error without running Playwright when the event handler cannot be created', async () => {
+        const error = new Error('unknown project');
+        const playwright = makePlaywrightCli();
+        const eventHandler = makeEventHandler();
+        vi.mocked(eventHandler.factory).mockImplementationOnce(() => {
+            throw error;
+        });
+
+        const { result } = await runBatch([makeTestItem('foo')], { playwright, eventHandler });
+
+        expect(result).toEqual({ outcomes: [], error });
+        expect(playwright.runs).toEqual([]);
+    });
+
+    it('returns the result when the test list cannot be removed, and removes the file on exit', async () => {
+        vi.mocked(rm).mockRejectedValueOnce(new Error('EBUSY'));
+
+        const { result, run } = await runBatch([makeTestItem('foo')]);
+
+        expect(result).toEqual({ outcomes: [] });
+        const testListFile = run.args[1];
+        expect(existsSync(testListFile)).toBe(true);
+        const removeOnExit = vi.mocked(registerOnExit).mock.lastCall![0];
+        removeOnExit();
+        expect(existsSync(testListFile)).toBe(false);
     });
 });

@@ -10,7 +10,7 @@ Each queue entry ends a run as `Passed` or `Failed` ([TestStatus](../../packages
 
 The reporter runs inside the Playwright process. For every `onTestBegin` and `onTestEnd` it prints one JSON line ([TestReportEvent](../../packages/core/src/types/reporter.ts)) with the project, the test's ID, the Playwright `ok` value and the result (`status`, `duration`, `retry`, `error`). The runner reads the lines from Playwright's stdout. Lines on stderr are ignored, and a line that does not parse is reported as an error.
 
-The batch outcome keeps, for every entry in the batch, the list of results it received. Each result is tagged with a `childId`: one Playwright test within the entry, built from the entry's test ID, the project, the repeat index and the test's title path (describe titles and title, which the reporter sends). The key is unique within the batch, since the event handler's child resolvers are shared by all entries of the batch. `retry` tells attempts of the same child apart.
+The batch outcome keeps, for every entry in the batch, the list of results it received. Each result is tagged with a `childId`: one Playwright test within the entry, built from the entry's test ID, the project, the repeat index and the test's title path (describe titles and title, which the reporter sends). The key is unique within the batch, since the reporter's child rows are keyed by it. `retry` tells attempts of the same child apart.
 
 ## Status is decided when Playwright exits
 
@@ -40,7 +40,7 @@ For every entry the batch outcome computes how many child runs it expects: the n
 
 The effects:
 
-- An error is printed for each such test, naming the exit code.
+- An error is printed for each such test, naming the exit code, or the start error when Playwright did not start.
 - The test appears as failed in the reports instead of being missing.
 - A repeat run queues it again, because it is failed.
 - The batch is marked as failed in the console output.
@@ -55,4 +55,6 @@ When nothing was reported at all, the duration falls back to the entry's schedul
 
 ## Saving
 
-`saveTestResult` calls `adapter.recordTestResult` for every test of the batch in parallel. Core appends a history item (status, duration, host time), trims the history to `--history-window` and computes the new EMA and the report; the adapter stores them atomically, and the test no longer counts as claimed. The batch's shard-level promise resolves as passed only if every test was reported, so the console summary shows a batch as failed when some tests did not report, even if their results were saved.
+When Playwright exits, the event handler calls `adapter.recordTestResult` for every test of the batch in parallel and waits for all of them, even when one fails. Core appends a history item (status, duration, host time), trims the history to `--history-window` and computes the new EMA and the report; the adapter stores them atomically, and the test no longer counts as claimed. The console shows the batch as passed only if every test was reported and saved, so a batch whose tests did not all report is shown as failed even though their results were saved.
+
+The batch process returns the entry outcomes whose results were saved to the runner. The runner prints the shard summary from the outcomes of every batch, and the shard passed when every outcome passed; `--fail-on-test-failure` uses that.

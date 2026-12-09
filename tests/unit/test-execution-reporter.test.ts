@@ -1,14 +1,7 @@
-import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished, type MockInstance } from 'vitest';
 import { TestExecutionReporter } from '../../packages/core/src/runner/test-execution-reporter.js';
-import { deferred } from '../utils/deferred.js';
+import { TestStatus } from '../../packages/core/src/types/test-info.js';
 import { makeTestItem } from '../utils/factories.js';
-
-/** Lets the reporter's `then`/`catch` handlers run for promises that just settled */
-async function flushPromises() {
-    // A rejection passes through `then` before `catch` handles it, so it takes two microtasks
-    await Promise.resolve();
-    await Promise.resolve();
-}
 
 describe('TestExecutionReporter groups', () => {
     let reporter: TestExecutionReporter;
@@ -28,39 +21,28 @@ describe('TestExecutionReporter groups', () => {
     });
 
     afterEach(() => {
-        reporter.printSummary();
+        reporter.printSummary([]);
         vi.useRealTimers();
     });
 
-    it('addTest throws if group does not exist', () => {
+    it('childStarted throws if the entry does not exist', () => {
         const test = makeTestItem('a');
-        const { promise } = deferred();
-        expect(() => reporter.addTest(test, 'sub-1', 'sub-1', promise)).toThrow(`Unknown group: ${test.testId}`);
+        expect(() => reporter.childStarted(test, 'sub-1', 'sub-1')).toThrow(`Unknown group: ${test.testId}`);
     });
 
-    it('batch persists as multi-line block with all groups and subtests', async () => {
-        const batch = deferred();
-        const group = deferred();
-        const child1 = deferred();
-        const child2 = deferred();
+    it('batch persists as multi-line block with all groups and subtests', () => {
         const test = makeTestItem('checkout');
 
-        reporter.addBatch('Batch 1', batch.promise);
-        reporter.addGroup('Batch 1', test, group.promise);
-        reporter.addTest(test, 'sub-1', 'sub-1', child1.promise);
+        reporter.batchStarted('Batch 1');
+        reporter.entryStarted('Batch 1', test);
+        reporter.childStarted(test, 'sub-1', 'sub-1');
         vi.advanceTimersByTime(1000);
-        reporter.addTest(test, 'sub-2', 'sub-2', child2.promise);
+        reporter.childStarted(test, 'sub-2', 'sub-2');
         vi.advanceTimersByTime(1000);
-        child1.resolve();
-        await flushPromises();
-        child2.reject(new Error('fail'));
-        await flushPromises();
-
-        group.resolve();
-        await flushPromises();
-
-        batch.resolve();
-        await flushPromises();
+        reporter.childSettled(test, 'sub-1', true);
+        reporter.childSettled(test, 'sub-2', false);
+        reporter.entryFinished(test, true);
+        reporter.batchFinished('Batch 1', true);
 
         const [output] = printedBatches('Batch 1');
         expect(output).toBeDefined();
@@ -70,118 +52,148 @@ describe('TestExecutionReporter groups', () => {
         expect(output).toMatch(/└─ .*✗.* sub-2 — /);
     });
 
-    it('group timer pauses when no subtests are running and resumes on the next addTest', async () => {
-        const batch = deferred();
-        const group = deferred();
-        const child1 = deferred();
-        const child2 = deferred();
+    it('group timer pauses when no subtests are running and resumes on the next child', () => {
         const test = makeTestItem('checkout');
 
-        reporter.addBatch('Batch 1', batch.promise);
-        reporter.addGroup('Batch 1', test, group.promise);
+        reporter.batchStarted('Batch 1');
+        reporter.entryStarted('Batch 1', test);
 
-        reporter.addTest(test, 'sub-1', 'sub-1', child1.promise);
+        reporter.childStarted(test, 'sub-1', 'sub-1');
         vi.advanceTimersByTime(2000);
-        child1.resolve();
-        await flushPromises();
+        reporter.childSettled(test, 'sub-1', true);
 
         // Idle 1s — should NOT count
         vi.advanceTimersByTime(1000);
 
-        reporter.addTest(test, 'sub-2', 'sub-2', child2.promise);
+        reporter.childStarted(test, 'sub-2', 'sub-2');
         vi.advanceTimersByTime(3000);
-        child2.resolve();
-        await flushPromises();
+        reporter.childSettled(test, 'sub-2', true);
 
-        group.resolve();
-        await flushPromises();
-
-        batch.resolve();
-        await flushPromises();
+        reporter.entryFinished(test, true);
+        reporter.batchFinished('Batch 1', true);
 
         // Group elapsed should be ~5s (2s + 3s), not 6s
         const [output] = printedBatches('Batch 1');
         expect(output).toContain('5.0s');
     });
 
-    it('two overlapping subtests keep the group timer running continuously', async () => {
-        const batch = deferred();
-        const group = deferred();
-        const child1 = deferred();
-        const child2 = deferred();
+    it('two overlapping subtests keep the group timer running continuously', () => {
         const test = makeTestItem('checkout');
 
-        reporter.addBatch('Batch 1', batch.promise);
-        reporter.addGroup('Batch 1', test, group.promise);
-        reporter.addTest(test, 'sub-1', 'sub-1', child1.promise);
+        reporter.batchStarted('Batch 1');
+        reporter.entryStarted('Batch 1', test);
+        reporter.childStarted(test, 'sub-1', 'sub-1');
         vi.advanceTimersByTime(1000);
-        reporter.addTest(test, 'sub-2', 'sub-2', child2.promise);
+        reporter.childStarted(test, 'sub-2', 'sub-2');
         vi.advanceTimersByTime(2000);
-        child1.resolve();
-        await flushPromises();
+        reporter.childSettled(test, 'sub-1', true);
         vi.advanceTimersByTime(1000);
-        child2.resolve();
-        await flushPromises();
+        reporter.childSettled(test, 'sub-2', true);
 
-        group.resolve();
-        await flushPromises();
-
-        batch.resolve();
-        await flushPromises();
+        reporter.entryFinished(test, true);
+        reporter.batchFinished('Batch 1', true);
 
         // Group timer ran continuously 0→4s = 4.0s
         const [output] = printedBatches('Batch 1');
         expect(output).toContain('4.0s');
     });
 
-    it('failed batch persists a red line', async () => {
-        const batch = deferred();
-        const group = deferred();
-        const child = deferred();
+    it('a retry renames the running child instead of adding one', () => {
         const test = makeTestItem('checkout');
 
-        reporter.addBatch('Batch 1', batch.promise);
-        reporter.addGroup('Batch 1', test, group.promise);
-        reporter.addTest(test, 'sub-1', 'sub-1', child.promise);
+        reporter.batchStarted('Batch 1');
+        reporter.entryStarted('Batch 1', test);
+        reporter.childStarted(test, 'sub-1', 'first attempt');
+        reporter.childStarted(test, 'sub-1', 'retry attempt');
+        reporter.entryFinished(test, false);
+        reporter.batchFinished('Batch 1', true);
+
+        const [output] = printedBatches('Batch 1');
+        expect(output).toContain('retry attempt');
+        expect(output).not.toContain('first attempt');
+    });
+
+    it('shows a settled child by its display name, not its key', () => {
+        const test = makeTestItem('checkout');
+        const childId = JSON.stringify(['checkout', 'chrome', 0, 'checkout']);
+
+        reporter.batchStarted('Batch 1');
+        reporter.entryStarted('Batch 1', test);
+        reporter.childStarted(test, childId, '[chrome] checkout.spec.ts > checkout');
+        reporter.childSettled(test, childId, true);
+        reporter.entryFinished(test, true);
+        reporter.batchFinished('Batch 1', true);
+
+        const [output] = printedBatches('Batch 1');
+        expect(output).toContain('[chrome] checkout.spec.ts > checkout');
+        expect(output).not.toContain(childId);
+    });
+
+    it('keeps the first result of a child settled twice', () => {
+        const test = makeTestItem('checkout');
+
+        reporter.batchStarted('Batch 1');
+        reporter.entryStarted('Batch 1', test);
+        reporter.childStarted(test, 'sub-1', 'sub-1');
+        reporter.childSettled(test, 'sub-1', true);
+        reporter.childSettled(test, 'sub-1', false);
+        reporter.entryFinished(test, false);
+        reporter.batchFinished('Batch 1', false);
+
+        const [output] = printedBatches('Batch 1');
+        expect(output).toMatch(/└─ .*✓.* sub-1 — /);
+    });
+
+    it('failed batch persists a red line', () => {
+        const test = makeTestItem('checkout');
+
+        reporter.batchStarted('Batch 1');
+        reporter.entryStarted('Batch 1', test);
+        reporter.childStarted(test, 'sub-1', 'sub-1');
         vi.advanceTimersByTime(1000);
-        child.reject();
-        await flushPromises();
-        group.reject(new Error('fail'));
-        await flushPromises();
-        batch.reject(new Error('oops'));
-        await flushPromises();
+        reporter.childSettled(test, 'sub-1', false);
+        reporter.entryFinished(test, false);
+        reporter.batchFinished('Batch 1', false);
 
         const [output] = printedBatches('Batch 1');
         expect(output).toMatch(/✗.*Batch 1/);
     });
 
-    it('ignores a second addBatch or addGroup with the same name', async () => {
+    it('ignores a second batchStarted or entryStarted with the same name', () => {
         const test = makeTestItem('checkout');
-        const firstBatch = deferred();
-        const secondBatch = deferred();
-        const firstGroup = deferred();
-        const secondGroup = deferred();
-        reporter.addBatch('Batch 1', firstBatch.promise);
-        reporter.addBatch('Batch 1', secondBatch.promise);
-        reporter.addGroup('Batch 1', test, firstGroup.promise);
-        reporter.addGroup('Batch 1', test, secondGroup.promise);
+        reporter.batchStarted('Batch 1');
+        reporter.entryStarted('Batch 1', test);
+        reporter.batchStarted('Batch 1');
+        reporter.entryStarted('Batch 1', test);
 
-        // Settling the ignored promises neither finishes the batch nor counts the group
-        secondGroup.resolve();
-        secondBatch.resolve();
-        await flushPromises();
-        expect(printedBatches('Batch 1')).toHaveLength(0);
+        reporter.entryFinished(test, true);
+        reporter.batchFinished('Batch 1', true);
 
-        firstGroup.resolve();
-        await flushPromises();
-        firstBatch.resolve();
-        await flushPromises();
         const batches = printedBatches('Batch 1');
         expect(batches).toHaveLength(1);
         expect(batches[0].match(/checkout/g)).toHaveLength(1);
+    });
+});
 
-        consoleSpy.mockClear();
-        reporter.printSummary();
-        expect(consoleSpy.mock.calls[0][0]).toContain('Succeed: 1');
+describe('TestExecutionReporter summary', () => {
+    it('counts passed and failed outcomes and lists the failed tests', () => {
+        const reporter = new TestExecutionReporter();
+        const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+        onTestFinished(() => {
+            consoleSpy.mockRestore();
+        });
+        const passed = makeTestItem('passed');
+        const failed = makeTestItem('failed');
+
+        reporter.printSummary([
+            { test: passed, status: TestStatus.Passed, duration: 1, unreported: false, childIds: [] },
+            { test: failed, status: TestStatus.Failed, duration: 1, unreported: false, childIds: [] },
+        ]);
+
+        const [[summary]] = consoleSpy.mock.calls;
+        expect(summary).toContain('Succeed: 1');
+        expect(summary).toContain('Failed: 1');
+        expect(summary).toContain('- failed');
+        expect(summary).not.toContain('- passed');
     });
 });
