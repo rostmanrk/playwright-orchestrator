@@ -3,9 +3,8 @@ import { TestRunner } from '../runner/test-runner.js';
 import { handle } from './command-hoc.js';
 import { program } from './program.js';
 import { BatchClaimer } from '../batch/batch-claimer.js';
-import { TestItem, TestRunConfig, TestRunContext } from '../types/adapters.js';
+import { TestRunContext } from '../types/adapters.js';
 import { SYMBOLS } from '../symbols.js';
-import { PlaywrightTestEventHandler, TestEventHandler, TestEventHandlerFactory } from '../runner/test-event-handler.js';
 import { WebServerManager } from '../runner/web-server-manager.js';
 import { GlobalSetupManager } from '../runner/global-setup-manager.js';
 import { BrowserManager } from '../runner/browser-manager.js';
@@ -79,13 +78,6 @@ export default async () => {
 
 function registerServices(container: Container) {
     container.bind<BatchClaimer>(SYMBOLS.BatchClaimer).to(BatchClaimer);
-    container.bind<TestEventHandler>(SYMBOLS.TestEventHandler).to(PlaywrightTestEventHandler).inTransientScope();
-    container.bind<TestEventHandlerFactory>(SYMBOLS.TestEventHandlerFactory).toFactory((ctx) => {
-        return (tests: TestItem[], config: TestRunConfig, batchName: string) => {
-            const handler = ctx.get<TestEventHandler>(SYMBOLS.TestEventHandler);
-            return handler.init(tests, config, batchName);
-        };
-    });
     container.bind(SYMBOLS.TestExecutionReporter).to(TestExecutionReporter).inSingletonScope();
     container.bind(SYMBOLS.BrowserManager).to(BrowserManager).inSingletonScope();
     container.bind(SYMBOLS.WebServerManager).to(WebServerManager).inSingletonScope();

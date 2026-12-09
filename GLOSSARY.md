@@ -6,7 +6,7 @@
 
 **Batch**: the tests a shard claims together and runs in one [batch process](#batch-process); the batch mode decides how many. Core claims them in [batch-claimer.ts](packages/core/src/batch/batch-claimer.ts).
 
-**Batch process**: the one Playwright process that runs a batch: core picks `--test-list` or `--grep`, builds the arguments and passes Playwright's output to the event handler. Core runs it in [batch-process.ts](packages/core/src/runner/batch-process.ts).
+**Batch process**: the one Playwright process that runs a batch: core picks `--test-list` or `--grep`, runs Playwright, decides the [batch outcome](#batch-outcome) from its events and records each result. Core runs it in [batch-process.ts](packages/core/src/runner/batch-process.ts).
 
 **Batch outcome**: the final status and duration of each entry in a batch, decided from every child's last result when Playwright exits; an entry that did not report all its runs fails. Core decides it in [batch-outcome.ts](packages/core/src/runner/batch-outcome.ts).
 

@@ -41,7 +41,7 @@ The adapters are described in [adapters.md](adapters.md).
 5. [GlobalSetupManager](../../packages/core/src/runner/global-setup-manager.ts) runs global setup and the setup projects. Its teardown runs even if setup fails part way.
 6. The batch loop ([batch-loop.ts](../../packages/core/src/runner/batch-loop.ts)) claims batches while a worker slot is free. [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts) claims each batch through the `ShardHandler`, sized by `--batch-mode`. See [scheduling.md](scheduling.md).
 7. For each batch, [BatchProcess](../../packages/core/src/runner/batch-process.ts) spawns `playwright test` through the `PlaywrightCli` in [playwright-cli.ts](../../packages/core/src/helpers/playwright-cli.ts) with `--workers 1` and two reporters: `blob` and [test-result-reporter](../../packages/core/src/playwright-tools/test-result-reporter.ts). The reporter prints one JSON line per test begin and end.
-8. [TestEventHandler](../../packages/core/src/runner/test-event-handler.ts) parses the lines and feeds them to [BatchOutcome](../../packages/core/src/runner/batch-outcome.ts). When Playwright exits, the batch outcome decides each test's status and the handler saves the results through the adapter. See [test-status.md](test-status.md).
+8. The batch process parses the lines and feeds them to [BatchOutcome](../../packages/core/src/runner/batch-outcome.ts). When Playwright exits, the batch outcome decides each test's status and the batch process saves the results through the adapter. See [test-status.md](test-status.md).
 9. After the loop, teardown runs, the summary is printed and `finishShard` marks the run finished.
 
 Running `run` on a finished run starts a repeat run: failed tests, tests whose shard died, and tests never claimed go back on the queue.
@@ -69,7 +69,7 @@ Adding an adapter is covered in [adapters.md](adapters.md#adding-a-storage-adapt
 | Path under `packages/core/src`                                | Contents                                                                        |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | [commands/](../../packages/core/src/commands)                 | CLI commands (`init`, `create`, `run`, `create-report`), the `handle()` wrapper |
-| [runner/](../../packages/core/src/runner)                     | `TestRunner`, batch process, event handler, browser, web server, setup managers |
+| [runner/](../../packages/core/src/runner)                     | `TestRunner`, batch process, batch outcome, browser, web server, setup managers |
 | [batch/](../../packages/core/src/batch)                       | Batch claimer with the `off`, `count`, `time` and `auto` policies               |
 | [adapters/](../../packages/core/src/adapters)                 | Adapter interfaces, result recording, `BaseTestRunCreator`, run info loader     |
 | [helpers/](../../packages/core/src/helpers)                   | Test IDs, test list, grep patterns, spawning Playwright, claims, signals        |

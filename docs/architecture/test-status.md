@@ -4,7 +4,7 @@ description: "How the pass or fail status and the duration of a test or serial g
 
 # Test status
 
-Each queue entry ends a run as `Passed` or `Failed` ([TestStatus](../../packages/core/src/types/test-info.ts)). An entry is a test, or a serial group, which Playwright reports as several tests. The decision is made by the batch outcome module, [batch-outcome.ts](../../packages/core/src/runner/batch-outcome.ts). `PlaywrightTestEventHandler` in [test-event-handler.ts](../../packages/core/src/runner/test-event-handler.ts) feeds it the events of [test-result-reporter.ts](../../packages/core/src/playwright-tools/test-result-reporter.ts).
+Each queue entry ends a run as `Passed` or `Failed` ([TestStatus](../../packages/core/src/types/test-info.ts)). An entry is a test, or a serial group, which Playwright reports as several tests. The decision is made by the batch outcome module, [batch-outcome.ts](../../packages/core/src/runner/batch-outcome.ts). The batch process, [batch-process.ts](../../packages/core/src/runner/batch-process.ts), feeds it the events of [test-result-reporter.ts](../../packages/core/src/playwright-tools/test-result-reporter.ts).
 
 ## Events
 
@@ -14,7 +14,7 @@ The batch outcome keeps, for every entry in the batch, the list of results it re
 
 ## Status is decided when Playwright exits
 
-Results are only final when the Playwright process exits. A serial group reports the tests after a failure as skipped, and Playwright can still retry the group afterwards. A status taken from a single event could therefore be wrong. While Playwright runs, the batch outcome only collects events and the event handler shows progress from them. In `onExit` the handler asks the batch outcome for the status of every test in the batch (`finish`) and saves it. See [ADR 0003](../decisions/0003-status-from-every-childs-last-result.md).
+Results are only final when the Playwright process exits. A serial group reports the tests after a failure as skipped, and Playwright can still retry the group afterwards. A status taken from a single event could therefore be wrong. While Playwright runs, the batch outcome only collects events and the batch process shows progress from them. When Playwright exits, the batch process asks the batch outcome for the status of every test in the batch (`finish`) and saves it. See [ADR 0003](../decisions/0003-status-from-every-childs-last-result.md).
 
 ## The pass rule
 
@@ -55,6 +55,6 @@ When nothing was reported at all, the duration falls back to the entry's schedul
 
 ## Saving
 
-When Playwright exits, the event handler calls `adapter.recordTestResult` for every test of the batch in parallel and waits for all of them, even when one fails. Core appends a history item (status, duration, host time), trims the history to `--history-window` and computes the new EMA and the report; the adapter stores them atomically, and the test no longer counts as claimed. The console shows the batch as passed only if every test was reported and saved, so a batch whose tests did not all report is shown as failed even though their results were saved.
+When Playwright exits, the batch process calls `adapter.recordTestResult` for every test of the batch in parallel and waits for all of them, even when one fails. Core appends a history item (status, duration, host time), trims the history to `--history-window` and computes the new EMA and the report; the adapter stores them atomically, and the test no longer counts as claimed. The console shows the batch as passed only if every test was reported and saved, so a batch whose tests did not all report is shown as failed even though their results were saved.
 
 The batch process returns the entry outcomes whose results were saved to the runner. The runner prints the shard summary from the outcomes of every batch, and the shard passed when every outcome passed; `--fail-on-test-failure` uses that.
