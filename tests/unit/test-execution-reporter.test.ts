@@ -113,6 +113,22 @@ describe('TestExecutionReporter groups', () => {
         expect(output).not.toContain('first attempt');
     });
 
+    it('shows a settled child by its display name, not its key', () => {
+        const test = makeTestItem('checkout');
+        const childId = JSON.stringify(['checkout', 'chrome', 0, 'checkout']);
+
+        reporter.batchStarted('Batch 1');
+        reporter.entryStarted('Batch 1', test);
+        reporter.childStarted(test, childId, '[chrome] checkout.spec.ts > checkout');
+        reporter.childSettled(test, childId, true);
+        reporter.entryFinished(test, true);
+        reporter.batchFinished('Batch 1', true);
+
+        const [output] = printedBatches('Batch 1');
+        expect(output).toContain('[chrome] checkout.spec.ts > checkout');
+        expect(output).not.toContain(childId);
+    });
+
     it('keeps the first result of a child settled twice', () => {
         const test = makeTestItem('checkout');
 

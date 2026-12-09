@@ -89,7 +89,6 @@ export class TestExecutionReporter {
         if (!group || !sub || sub.endTime !== undefined) return;
         sub.endTime = Date.now();
         sub.ok = ok;
-        sub.displayName = childId;
         if (this.countRunning(group) === 0 && group.resumedAt !== null) {
             group.accumulatedMs += Date.now() - group.resumedAt;
             group.resumedAt = null;
