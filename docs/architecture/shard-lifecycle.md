@@ -70,7 +70,7 @@ while true:
 - `workers` is the Playwright `workers` value from the config.
 - When claiming throws, or a batch fails, the error is stored and no new batch is claimed. Batches that are already running are allowed to finish, because their tests are off the queue and would be lost unless their results are saved.
 - After the loop the first error is thrown, and the others are logged as `Batch failed: ...`.
-- If Playwright cannot be started for a batch, `runPlaywright` rejects. The runner calls the event handler's exit function with no exit code first, which saves every test of the batch as failed, and then rethrows.
+- If a batch's test-list file cannot be written, or Playwright cannot be started (`PlaywrightCli.run` rejects), [BatchProcess](../../packages/core/src/runner/batch-process.ts) calls the event handler's exit function with no exit code and the error first, which saves every test of the batch as failed, and then rethrows.
 
 ## Setup and teardown
 
@@ -86,7 +86,7 @@ A version mismatch between the CLI and the run returns before the heartbeat star
 [register-on-exit.ts](../../packages/core/src/helpers/register-on-exit.ts) handles `SIGINT`, `SIGTERM` and `SIGHUP`:
 
 - The first signal, when an interrupt handler is registered, sets the exit code to `128 + signal number` and calls the handlers. The runner's handler warns and aborts an `AbortController`. No new batch is claimed after that.
-- [run-playwright.ts](../../packages/core/src/helpers/run-playwright.ts) listens to that abort signal and sends `SIGINT` to its Playwright process. Playwright stops gracefully on `SIGINT`: it reports running tests as interrupted and writes its reports. `SIGTERM` would kill it without that. A process started after the abort resolves at once with no exit code, so its tests are saved as failed.
+- [playwright-cli.ts](../../packages/core/src/helpers/playwright-cli.ts) listens to that abort signal and sends `SIGINT` to its Playwright process. Playwright stops gracefully on `SIGINT`: it reports running tests as interrupted and writes its reports. `SIGTERM` would kill it without that. A process started after the abort resolves at once with no exit code, so its tests are saved as failed.
 - A second signal, or any signal while no interrupt handler is registered (for example during setup), runs the exit callbacks (temporary file cleanup) and exits at once with `128 + signal number`.
 - When `--fail-on-test-failure` is set and the run failed, [run.ts](../../packages/core/src/commands/run.ts) sets the exit code to 1 only if it is not already set, so the signal's exit code is kept.
 

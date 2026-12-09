@@ -10,9 +10,11 @@ import { BatchOutcome, type BatchEntryOutcome } from './batch-outcome.js';
 
 type HandlerResult = {
     onData: (data: any, isError: boolean) => void;
-    /** Resolves to false when some tests exited without reporting a result. */
-    onExit: (exitCode: number | null) => Promise<boolean>;
-    batchResolver: Resolver;
+    /**
+     * Saves the batch's results, then marks the batch failed when `error` is given or a test did not report,
+     * and passed otherwise. `exitCode` is `null` when Playwright did not exit normally.
+     */
+    onExit: (exitCode: number | null, error?: unknown) => Promise<void>;
 };
 type Resolver = { success: () => void; fail: (reason?: any) => void };
 
@@ -63,13 +65,24 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
             }
         };
 
-        const onExit = async (exitCode: number | null) => {
-            const entryOutcomes = this.batchOutcome.finish();
-            await Promise.all(entryOutcomes.map((entryOutcome) => this.completeTest(entryOutcome, exitCode)));
-            return entryOutcomes.every(({ unreported }) => !unreported);
+        const onExit = async (exitCode: number | null, error?: unknown) => {
+            try {
+                const entryOutcomes = this.batchOutcome.finish();
+                await Promise.all(entryOutcomes.map((entryOutcome) => this.completeTest(entryOutcome, exitCode)));
+                if (error !== undefined) {
+                    this.batchResolver.fail(error);
+                } else if (entryOutcomes.some(({ unreported }) => unreported)) {
+                    this.batchResolver.fail();
+                } else {
+                    this.batchResolver.success();
+                }
+            } catch (saveError) {
+                this.batchResolver.fail(saveError);
+                throw saveError;
+            }
         };
 
-        return { onData, onExit, batchResolver: this.batchResolver };
+        return { onData, onExit };
     }
 
     private handleBegin(event: TestReportEvent) {

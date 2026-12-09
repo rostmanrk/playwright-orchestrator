@@ -29,7 +29,7 @@ A signal sent to the orchestrator is therefore not enough. The orchestrator has 
 In `runTests` the handler is registered only around the batch loop (`runTestsUntilAvailable`). It prints that the signal was received and that sending it again exits immediately, then aborts an `AbortController`. The abort has two effects:
 
 - `claimNextBatch` stops claiming, as described in [0007](0007-claim-batch-only-when-worker-free.md).
-- [runPlaywright](../../packages/core/src/helpers/run-playwright.ts) sends SIGINT to each running Playwright process, whatever signal the orchestrator received. This is why Playwright stops gracefully even when the orchestrator got SIGTERM.
+- [PlaywrightCli.run](../../packages/core/src/helpers/playwright-cli.ts) sends SIGINT to each running Playwright process, whatever signal the orchestrator received. This is why Playwright stops gracefully even when the orchestrator got SIGTERM.
 
 The running batches then end normally. Their interrupted tests are reported as not ok ([test-result-reporter.ts](../../packages/core/src/playwright-tools/test-result-reporter.ts) uses `result.status !== 'interrupted' && test.ok()`, because `test.ok()` is `true` for interrupted tests), are saved as failed so a repeat run queues them ([0003](0003-status-from-every-childs-last-result.md)), and teardown and `finishShard` run.
 

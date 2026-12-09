@@ -8,6 +8,7 @@ import { SYMBOLS } from '../symbols.js';
 import { pick } from '../helpers/pick.js';
 import { BatchMode, Grouping } from '../types/adapters.js';
 import { PlaywrightRunInfoLoader } from '../adapters/playwright-run-info-loader.js';
+import { NodePlaywrightCli, type PlaywrightCli } from '../helpers/playwright-cli.js';
 
 export default async () => {
     const command = program
@@ -49,6 +50,7 @@ export default async () => {
                     const runId = uuid.v7();
                     const args = subCommand.args.slice(subCommand.registeredArguments.length);
                     await register(container, options);
+                    container.bind<PlaywrightCli>(SYMBOLS.PlaywrightCli).to(NodePlaywrightCli).inSingletonScope();
                     container.bind(SYMBOLS.RunInfoLoader).to(PlaywrightRunInfoLoader).inSingletonScope();
                     const creator = container.get<TestRunCreator>(SYMBOLS.TestRunCreator);
                     const parsedOptions = {
