@@ -26,11 +26,11 @@ Before commit 1ecf478 the tests of such a batch were never saved. The commit mes
 - logged with its test ID and the Playwright exit code,
 - marked failed in the terminal output,
 - saved with status failed, and
-- counted against the batch, which `onExit` then marks as failed.
+- counted against the batch, which is then marked as failed.
 
 The saved duration of a test with no results at all is its scheduled estimate (`test.ema`) and not `0`. A zero would pull its EMA towards zero with every missed run and move the test toward the end of the queue ([0001](0001-ema-longest-first-with-failure-weight.md)). A test with some results saves their summed duration.
 
-When the test-list file cannot be written or Playwright cannot be started (`PlaywrightCli.run` rejects), [batch-process.ts](../../packages/core/src/runner/batch-process.ts) calls `onExit(null, error)` before rethrowing, so the same path saves every test of the batch as failed.
+When the test-list file cannot be written or Playwright cannot be started (`PlaywrightCli.run` rejects), [batch-process.ts](../../packages/core/src/runner/batch-process.ts) saves every test of the batch as failed through the same path, and returns the error with the outcomes.
 
 The runner does not trust the exit code to tell it whether the tests ran. It trusts the count of reported results.
 
@@ -39,6 +39,6 @@ The runner does not trust the exit code to tell it whether the tests ran. It tru
 - A test that is lost for an infrastructure reason shows up in the report as failed and is queued again by a repeat run, in the same way as a test that failed in its own code.
 - A failure is not always the test's fault. A flaky environment adds failures to a test's history, which raises its failure weight in [0001](0001-ema-longest-first-with-failure-weight.md).
 - If the expected count is computed wrongly, for example for a new kind of grouping, tests that passed are saved as failed. The expected count has to be updated together with any change to how tests expand into child tests.
-- A shard that is killed outright (SIGKILL, power loss) never runs `onExit`. Those claims are recovered through the heartbeat, see [0006](0006-claims-and-heartbeat-dead-shard-detection.md).
+- A shard that is killed outright (SIGKILL, power loss) never saves its batch's results. Those claims are recovered through the heartbeat, see [0006](0006-claims-and-heartbeat-dead-shard-detection.md).
 - Tests that Playwright reports as interrupted do have results, which count as not ok, so they are saved as failed by the normal status rule ([0008](0008-graceful-sigint-two-signal-exit.md)). A test an interrupt stopped before it began has no result and is saved by this decision.
 - See [test-status.md](../architecture/test-status.md) and [test-selection.md](../architecture/test-selection.md).

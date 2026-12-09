@@ -9,8 +9,6 @@ export const SYMBOLS = {
     WebServerManager: Symbol.for('WebServerManager'),
     BatchClaimer: Symbol.for('BatchClaimer'),
     TestExecutionReporter: Symbol.for('TestExecutionReporter'),
-    TestEventHandler: Symbol.for('TestEventHandler'),
-    TestEventHandlerFactory: Symbol.for('TestEventHandlerFactory'),
     RunContext: Symbol.for('RunContext'),
     GlobalSetupManager: Symbol.for('GlobalSetupManager'),
     PlaywrightConfigLoader: Symbol.for('PlaywrightConfigLoader'),

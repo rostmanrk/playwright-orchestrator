@@ -50,7 +50,7 @@ npx vitest run tests/e2e/pg.test.ts --maxWorkers=1
 
 ### Playwright behavior the runner depends on
 
-- `test.ok()` is `true` for interrupted tests and for serial-group tests skipped after a failure. Status is decided from every child's last result when the Playwright process exits (`TestEventHandler`), and interrupted results are reported as not ok.
+- `test.ok()` is `true` for interrupted tests and for serial-group tests skipped after a failure. Status is decided from every child's last result when the Playwright process exits (`BatchOutcome`), and interrupted results are reported as not ok.
 - `--test-list` (Playwright ≥ 1.56) matches the project, file and title path exactly. It splits each line on `›` if the line contains one, so batches with `›` in a title fall back to `--grep`. When nothing matches, Playwright exits successfully, so tests that never report a result are saved as failed.
 - Playwright stops gracefully on SIGINT and dies on SIGTERM. The runner forwards SIGINT to its Playwright processes.
 

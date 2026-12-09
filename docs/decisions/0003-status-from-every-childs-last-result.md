@@ -21,7 +21,7 @@ A queue entry is not always one Playwright test. It can be a serial group of sev
 
 ## Decision
 
-[BatchOutcome](../../packages/core/src/runner/batch-outcome.ts) only collects events while Playwright runs. [TestEventHandler](../../packages/core/src/runner/test-event-handler.ts) asks it for the status of every test of the batch and saves it once, in `onExit`, when the Playwright process has exited and the results are final.
+[BatchOutcome](../../packages/core/src/runner/batch-outcome.ts) only collects events while Playwright runs. [BatchProcess](../../packages/core/src/runner/batch-process.ts) asks it for the status of every test of the batch and saves it once, when the Playwright process has exited and the results are final.
 
 `computeStatus` groups the collected results by project, then by repeat (`repeatEachIndex`), then by child test (a serial group's member, or the test itself), and keeps the last result of each child. Then:
 
@@ -33,7 +33,7 @@ The reporter reports `ok` as `result.status !== 'interrupted' && test.ok()`, bec
 
 Looking at every child, and not only the last event, is what makes skipped members of a serial group count: their last result is "ok" but the member that failed before them also has a last result, which is not ok.
 
-The handler also uses the results to show progress, but status shown during the run is for display. The saved status comes from `onExit`. Tests that did not report all of their results are handled in [0004](0004-missing-results-saved-as-failed.md).
+The batch process also uses the results to show progress, but status shown during the run is for display. The saved status is decided after Playwright exits. Tests that did not report all of their results are handled in [0004](0004-missing-results-saved-as-failed.md).
 
 ## Consequences
 
