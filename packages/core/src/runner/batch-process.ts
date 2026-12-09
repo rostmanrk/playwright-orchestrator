@@ -84,8 +84,10 @@ export class BatchProcess {
             return await onExit(null, err);
         } finally {
             // A file left behind is removed again on exit
-            await rm(testListFile, { force: true }).catch(() => {});
-            this.testListFiles.delete(testListFile);
+            await rm(testListFile, { force: true }).then(
+                () => this.testListFiles.delete(testListFile),
+                () => {},
+            );
         }
         return onExit(exitCode);
     }

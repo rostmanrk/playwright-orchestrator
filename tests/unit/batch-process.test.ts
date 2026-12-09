@@ -8,12 +8,15 @@ import type { TestItem, TestRunConfig } from '../../packages/core/src/types/adap
 import { Grouping } from '../../packages/core/src/types/adapters.js';
 import { makeGrepPatterns } from '../../packages/core/src/helpers/regex.js';
 import { toError } from '../../packages/core/src/helpers/error.js';
+import { registerOnExit } from '../../packages/core/src/helpers/register-on-exit.js';
 import { makeConfig, makeTestItem } from '../utils/factories.js';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
     const fsPromises = await importOriginal<typeof import('node:fs/promises')>();
     return { ...fsPromises, writeFile: vi.fn(fsPromises.writeFile), rm: vi.fn(fsPromises.rm) };
 });
+
+vi.mock('../../packages/core/src/helpers/register-on-exit.js', () => ({ registerOnExit: vi.fn() }));
 
 interface PlaywrightRun {
     args: string[];
@@ -245,11 +248,16 @@ describe('BatchProcess — results', () => {
         expect(playwright.runs).toEqual([]);
     });
 
-    it('returns the result when the test list cannot be removed', async () => {
+    it('returns the result when the test list cannot be removed, and removes the file on exit', async () => {
         vi.mocked(rm).mockRejectedValueOnce(new Error('EBUSY'));
 
-        const { result } = await runBatch([makeTestItem('foo')]);
+        const { result, run } = await runBatch([makeTestItem('foo')]);
 
         expect(result).toEqual({ outcomes: [] });
+        const testListFile = run.args[1];
+        expect(existsSync(testListFile)).toBe(true);
+        const removeOnExit = vi.mocked(registerOnExit).mock.lastCall![0];
+        removeOnExit();
+        expect(existsSync(testListFile)).toBe(false);
     });
 });
