@@ -11,6 +11,8 @@ import type { TestEventHandlerFactory } from './test-event-handler.js';
 import { registerOnExit } from '../helpers/register-on-exit.js';
 import { buildTestList, canSelectWithTestList } from '../helpers/test-list.js';
 import { makeGrepPatterns } from '../helpers/regex.js';
+import type { BatchResult } from './batch-outcome.js';
+import { toError } from '../helpers/error.js';
 
 export interface BatchContext {
     config: TestRunConfig;
@@ -37,10 +39,24 @@ export class BatchProcess {
         });
     }
 
-    /** Runs the batch in one Playwright process and records each test's result */
-    async run(tests: TestItem[], batchNumber: number, { config, browsers, signal }: BatchContext): Promise<void> {
+    /**
+     * Runs the batch in one Playwright process and records each test's result.
+     * Never rejects: a batch that cannot start, run or save resolves with `error`. When the event handler cannot
+     * be created, no result is saved and the tests stay claimed.
+     */
+    async run(
+        tests: TestItem[],
+        batchNumber: number,
+        { config, browsers, signal }: BatchContext,
+    ): Promise<BatchResult> {
         const batchName = `Batch ${batchNumber}`;
-        const { onData, onExit } = this.testEventHandlerFactory(tests, config, batchName);
+        let eventHandler: ReturnType<TestEventHandlerFactory>;
+        try {
+            eventHandler = this.testEventHandlerFactory(tests, config, batchName);
+        } catch (error) {
+            return { outcomes: [], error: toError(error) };
+        }
+        const { onData, onExit } = eventHandler;
 
         const batchId = uuid.v7();
 
@@ -65,13 +81,13 @@ export class BatchProcess {
             );
         } catch (err) {
             // The test list could not be written or Playwright did not start: save the batch's tests as failed
-            await onExit(null, err);
-            throw err;
+            return await onExit(null, err);
         } finally {
-            await rm(testListFile, { force: true });
+            // A file left behind is removed again on exit
+            await rm(testListFile, { force: true }).catch(() => {});
             this.testListFiles.delete(testListFile);
         }
-        await onExit(exitCode);
+        return onExit(exitCode);
     }
 
     /** Arguments that make Playwright run exactly the batch's tests */

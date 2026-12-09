@@ -5,18 +5,19 @@ import { TestExecutionReporter } from './test-execution-reporter.js';
 import type { Adapter } from '../adapters/adapter.js';
 import { recordResult } from '../adapters/result-recording.js';
 import { SYMBOLS } from '../symbols.js';
-import { type Project, TestStatus } from '../types/test-info.js';
-import { BatchOutcome, type BatchEntryOutcome } from './batch-outcome.js';
+import type { Project } from '../types/test-info.js';
+import { BatchOutcome, entryPassed, type BatchEntryOutcome, type BatchResult } from './batch-outcome.js';
+import { toError } from '../helpers/error.js';
 
 type HandlerResult = {
     onData: (data: any, isError: boolean) => void;
     /**
-     * Saves the batch's results, then marks the batch failed when `error` is given or a test did not report,
-     * and passed otherwise. `exitCode` is `null` when Playwright did not exit normally.
+     * Saves the batch's results, then marks the batch failed when `error` is given, a result cannot be saved or
+     * a test did not report, and passed otherwise. `exitCode` is `null` when Playwright did not exit normally.
+     * Never rejects: a save error replaces `error` in the result.
      */
-    onExit: (exitCode: number | null, error?: unknown) => Promise<void>;
+    onExit: (exitCode: number | null, error?: unknown) => Promise<BatchResult>;
 };
-type Resolver = { success: () => void; fail: (reason?: any) => void };
 
 export interface TestEventHandler {
     init(tests: TestItem[], config: TestRunConfig, batchName: string): HandlerResult;
@@ -26,9 +27,6 @@ export type TestEventHandlerFactory = (tests: TestItem[], config: TestRunConfig,
 
 @injectable()
 export class PlaywrightTestEventHandler implements TestEventHandler {
-    private readonly testResolvers: Map<string, Resolver> = new Map();
-    private readonly childResolvers: Map<string, Resolver> = new Map();
-    private readonly batchResolver: Resolver = { success: () => {}, fail: () => {} };
     private projects: Map<string, Project> = new Map();
     private batchOutcome!: BatchOutcome;
     private config!: TestRunConfig;
@@ -43,9 +41,9 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
         this.config = config;
         this.batchOutcome = new BatchOutcome(tests, config.projects);
         this.projects = new Map(config.projects.map((project) => [project.name, project]));
-        this.reporter.addBatch(batchName, this.createBatchResolver());
+        this.reporter.batchStarted(batchName);
         for (const test of tests) {
-            this.reporter.addGroup(batchName, test, this.createTestPromise(test.testId));
+            this.reporter.entryStarted(batchName, test);
         }
 
         const onData = (data: any, isError: boolean) => {
@@ -65,21 +63,27 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
             }
         };
 
-        const onExit = async (exitCode: number | null, error?: unknown) => {
+        const onExit = async (exitCode: number | null, error?: unknown): Promise<BatchResult> => {
+            const startError = error === undefined ? undefined : toError(error);
+            let outcomes: BatchEntryOutcome[];
             try {
-                const entryOutcomes = this.batchOutcome.finish();
-                await Promise.all(entryOutcomes.map((entryOutcome) => this.completeTest(entryOutcome, exitCode)));
-                if (error !== undefined) {
-                    this.batchResolver.fail(error);
-                } else if (entryOutcomes.some(({ unreported }) => unreported)) {
-                    this.batchResolver.fail();
-                } else {
-                    this.batchResolver.success();
-                }
-            } catch (saveError) {
-                this.batchResolver.fail(saveError);
-                throw saveError;
+                outcomes = this.batchOutcome.finish();
+            } catch (finishError) {
+                this.reporter.batchFinished(batchName, false);
+                return { outcomes: [], error: toError(finishError) };
             }
+            const saves = await Promise.allSettled(
+                outcomes.map((outcome) => this.completeTest(outcome, exitCode, startError)),
+            );
+            const saveFailure = saves.find((save) => save.status === 'rejected');
+            if (saveFailure) {
+                this.reporter.batchFinished(batchName, false);
+                const saved = outcomes.filter((_, index) => saves[index].status === 'fulfilled');
+                return { outcomes: saved, error: toError(saveFailure.reason) };
+            }
+            const ok = !startError && !outcomes.some(({ unreported }) => unreported);
+            this.reporter.batchFinished(batchName, ok);
+            return startError ? { outcomes, error: startError } : { outcomes };
         };
 
         return { onData, onExit };
@@ -92,21 +96,13 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
             return;
         }
         const { test, childId } = child;
-        const displayName = this.displayName(event, test);
-        if (!this.childResolvers.has(childId)) {
-            this.reporter.addTest(test, childId, displayName, this.createChildPromise(childId));
-        } else {
-            this.reporter.updateTestDisplayName(test.testId, childId, displayName);
-        }
+        this.reporter.childStarted(test, childId, this.displayName(event, test));
     }
 
     private handleEnd(event: TestReportEvent) {
         const child = this.batchOutcome.end(event);
         if (!child?.settled) return;
-        const childResolver = this.childResolvers.get(child.childId);
-        if (childResolver) {
-            child.settled.ok ? childResolver.success() : childResolver.fail();
-        }
+        this.reporter.childSettled(child.test, child.childId, child.settled.ok);
     }
 
     private displayName(event: TestReportEvent, test: TestItem) {
@@ -126,16 +122,16 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
         return displayName;
     }
 
-    private async completeTest(
-        { test, status, duration, unreported, childIds }: BatchEntryOutcome,
-        exitCode: number | null,
-    ) {
+    private async completeTest(outcome: BatchEntryOutcome, exitCode: number | null, startError: Error | undefined) {
+        const { test, status, duration, unreported, childIds } = outcome;
         if (unreported) {
             this.reporter.error(
-                `Test ${test.testId} did not report a result before Playwright exited with code ${exitCode}. Marking it as failed.`,
+                startError
+                    ? `Test ${test.testId} did not run because the batch did not start: ${startError.message}. Marking it as failed.`
+                    : `Test ${test.testId} did not report a result before Playwright exited with code ${exitCode}. Marking it as failed.`,
             );
             for (const childId of childIds) {
-                this.childResolvers.get(childId)?.fail();
+                this.reporter.childSettled(test, childId, false);
             }
         }
         const historyItem = { status, duration, updated: Date.now() };
@@ -143,28 +139,6 @@ export class PlaywrightTestEventHandler implements TestEventHandler {
         await this.adapter.recordTestResult(this.runContext.runId, test, (testHistory) =>
             recordResult(testHistory, historyItem, historyWindow, test),
         );
-        const { success, fail } = this.testResolvers.get(test.testId)!;
-        if (status === TestStatus.Passed) {
-            success();
-        } else {
-            fail();
-        }
+        this.reporter.entryFinished(test, entryPassed(outcome));
     }
-
-    private createBatchResolver() {
-        return new Promise<void>((resolve, reject) => {
-            this.batchResolver.success = resolve;
-            this.batchResolver.fail = reject;
-        });
-    }
-
-    private createTestPromise = (id: string) =>
-        new Promise<void>((resolve, reject) => {
-            this.testResolvers.set(id, { success: resolve, fail: reject });
-        });
-
-    private createChildPromise = (id: string) =>
-        new Promise<void>((resolve, reject) => {
-            this.childResolvers.set(id, { success: resolve, fail: reject });
-        });
 }

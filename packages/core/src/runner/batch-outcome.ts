@@ -23,6 +23,17 @@ export interface BatchEntryOutcome {
     childIds: string[];
 }
 
+export function entryPassed({ status }: BatchEntryOutcome): boolean {
+    return status === TestStatus.Passed;
+}
+
+export interface BatchResult {
+    /** The entries whose results were saved */
+    outcomes: BatchEntryOutcome[];
+    /** Why the batch failed to start, run or save; the shard stops claiming batches */
+    error?: Error;
+}
+
 interface BatchEntry {
     test: TestItem;
     expectedRunCount: number;
