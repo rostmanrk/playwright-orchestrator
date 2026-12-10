@@ -17,11 +17,9 @@ import { makeGrepPatterns } from '../helpers/regex.js';
 import { toError } from '../helpers/error.js';
 import { BatchOutcome, entryPassed, type BatchEntryOutcome, type BatchResult } from './batch-outcome.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
+import type { Environment } from './shard-environment.js';
 
-export interface BatchContext {
-    config: TestRunConfig;
-    /** Runs Playwright in the shard environment */
-    playwright: PlaywrightCli;
+export interface BatchContext extends Environment {
     /** Aborting interrupts Playwright with SIGINT */
     signal: AbortSignal;
 }
