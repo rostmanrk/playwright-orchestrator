@@ -63,7 +63,8 @@ export class ShardEnvironment {
                 config: { ...config, configFile: await this.writeTempConfig(config.configFile, teardowns) },
                 browsers,
             };
-            teardowns.push(() => this.globalSetupManager.runTeardown(environment.config, environment.browsers));
+            teardowns.push(() => this.globalSetupManager.runGlobalTeardown());
+            teardowns.push(() => this.globalSetupManager.runTeardownProjects(environment.config, environment.browsers));
             await this.globalSetupManager.runSetup(environment.config, environment.browsers);
             await body(environment);
         } catch (error) {

@@ -17,7 +17,8 @@ type Step =
     | 'runBrowsers'
     | 'startServers'
     | 'runSetup'
-    | 'runTeardown'
+    | 'runTeardownProjects'
+    | 'runGlobalTeardown'
     | 'stopServers'
     | 'closeBrowsers';
 
@@ -46,7 +47,8 @@ function makeEnvironment(failing: Partial<Record<Step, Error>> = {}, pending: St
     } as unknown as WebServerManager;
     const globalSetupManager = {
         runSetup: vi.fn(step('runSetup')),
-        runTeardown: vi.fn(step('runTeardown')),
+        runTeardownProjects: vi.fn(step('runTeardownProjects')),
+        runGlobalTeardown: vi.fn(step('runGlobalTeardown')),
     } as unknown as GlobalSetupManager;
     const reporter = new TestExecutionReporter();
     const errors = vi.spyOn(reporter, 'error').mockImplementation(() => {});
@@ -90,7 +92,8 @@ describe('ShardEnvironment', () => {
             'startServers',
             'runSetup',
             'body',
-            'runTeardown',
+            'runTeardownProjects',
+            'runGlobalTeardown',
             'stopServers',
             'closeBrowsers',
         ]);
@@ -135,7 +138,7 @@ describe('ShardEnvironment', () => {
 
         await expect(shardEnvironment.run(makeConfig(), () => Promise.reject(error))).rejects.toBe(error);
 
-        expect(steps.slice(-3)).toEqual(['runTeardown', 'stopServers', 'closeBrowsers']);
+        expect(steps.slice(-4)).toEqual(['runTeardownProjects', 'runGlobalTeardown', 'stopServers', 'closeBrowsers']);
     });
 
     it('runs global teardown when global setup fails, without running the body', async () => {
@@ -146,7 +149,7 @@ describe('ShardEnvironment', () => {
         await expect(shardEnvironment.run(makeConfig(), body)).rejects.toBe(error);
 
         expect(body).not.toHaveBeenCalled();
-        expect(steps.slice(-3)).toEqual(['runTeardown', 'stopServers', 'closeBrowsers']);
+        expect(steps.slice(-4)).toEqual(['runTeardownProjects', 'runGlobalTeardown', 'stopServers', 'closeBrowsers']);
     });
 
     it('stops the web servers when a browser fails to launch, and runs no global setup', async () => {
@@ -170,13 +173,13 @@ describe('ShardEnvironment', () => {
     it('runs every teardown step, throws the first teardown error and reports the others', async () => {
         const teardownError = new Error('teardown project failed');
         const { shardEnvironment, steps, errors } = makeEnvironment({
-            runTeardown: teardownError,
+            runTeardownProjects: teardownError,
             stopServers: new Error('server would not stop'),
         });
 
         await expect(shardEnvironment.run(makeConfig(), () => Promise.resolve())).rejects.toBe(teardownError);
 
-        expect(steps.slice(-3)).toEqual(['runTeardown', 'stopServers', 'closeBrowsers']);
+        expect(steps.slice(-4)).toEqual(['runTeardownProjects', 'runGlobalTeardown', 'stopServers', 'closeBrowsers']);
         expect(errors).toHaveBeenCalledExactlyOnceWith('Teardown failed: server would not stop');
     });
 
@@ -216,5 +219,14 @@ describe('ShardEnvironment', () => {
         await expect(shardEnvironment.run(makeConfig(), () => Promise.resolve())).rejects.toBe(error);
 
         expect(steps.at(-1)).toBe('closeBrowsers');
+    });
+
+    it('runs global teardown when a teardown project fails', async () => {
+        const error = new Error('teardown project failed');
+        const { shardEnvironment, steps } = makeEnvironment({ runTeardownProjects: error });
+
+        await expect(shardEnvironment.run(makeConfig(), () => Promise.resolve())).rejects.toBe(error);
+
+        expect(steps).toContain('runGlobalTeardown');
     });
 });
