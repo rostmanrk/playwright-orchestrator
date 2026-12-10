@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { lock } from 'proper-lockfile';
 import { FileShardHandler } from '../../packages/file/src/file-shard-handler.js';
+import { FileStore } from '../../packages/file/src/file-store.js';
 import { withLock } from '../../packages/file/src/file-utils.js';
 import {
     getClaimedRunPath,
@@ -79,7 +80,12 @@ function makeRun(overrides: Partial<TestRun> = {}): TestRun {
 }
 
 function makeHandler(shardId: string) {
-    return new FileShardHandler({ directory: dir }, { runId: RUN_ID, shardId, outputFolder: '', ...HEARTBEAT });
+    return new FileShardHandler(new FileStore({ directory: dir }), {
+        runId: RUN_ID,
+        shardId,
+        outputFolder: '',
+        ...HEARTBEAT,
+    });
 }
 
 beforeEach(async () => {

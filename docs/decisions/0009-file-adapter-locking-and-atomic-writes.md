@@ -1,5 +1,5 @@
 ---
-description: "The file adapter locks the queue file, then the config file, and writes every file atomically."
+description: 'The file adapter goes through FileStore, which locks the queue, config and results files in that order and writes every file atomically.'
 ---
 
 # 0009. File adapter locking and atomic writes
@@ -22,26 +22,26 @@ Problems found, each with its commit:
 
 ## Decision
 
-[file-utils.ts](../../packages/file/src/file-utils.ts) provides two primitives, and every access goes through them.
+[file-utils.ts](../../packages/file/src/file-utils.ts) provides two primitives. Every access goes through [FileStore](../../packages/file/src/file-store.ts), which uses them: `withRunFiles` takes the locks of the run files it is given in the order below, whatever order they are listed in, and gives the claimed file only with the queue lock; `withHistory` takes the history lock alone; `createRun` writes a new run's files. Each write is atomic and happens when it is called, so the caller decides the write order.
 
 `withLock` uses `proper-lockfile`, which marks a lock stale after 10 s (its default). Retries are 200 attempts, 50 to 100 ms apart. The code comment says the retries span at least 20 s, longer than the stale time, so a waiting shard outlasts a lock left by a crashed process and takes it over. (By arithmetic, 200 attempts at 50 to 100 ms is 10 to 20 s, so the comment's figure is the upper end.) A live holder releases within milliseconds, so waits are short.
 
 `writeFileAtomic` writes a temporary file in the same directory (`<file>.<pid>.<uuid>.tmp`), calls `fsync` on it, renames it over the target, then calls `fsync` on the directory so the rename itself survives a crash. The directory sync is skipped on Windows, which cannot open a directory. Readers see the old or the new file, never a part.
 
-Lock order. Locks are taken in the order queue file, config file, results file. The queue lock is never taken while holding the config lock. `startShard` takes the queue lock first and `popNextTest` takes it before it decrements the counters under the config lock. `saveTestResult` releases the results lock before it takes the queue lock to remove the claim.
+Lock order. Locks are taken in the order queue file, config file, results file. The queue lock is never taken while holding the config or results lock. `startShard` holds the queue, config and results locks, and `claimNextTest` holds the queue and config locks. `recordTestResult` takes the history, results and queue locks one at a time, never nested, and removes the claim under the queue lock after it saves the result.
 
 Claims ([0006](0006-claims-and-heartbeat-dead-shard-detection.md)):
 
-- `popNextTest` writes the claim to the claimed file before it writes the queue, and `saveTestResult` removes the claim after it saves the result. A crash can therefore leave a test in two places (queued and claimed, or with a result and claimed), but never in none.
+- `claimNextTest` writes the claim to the claimed file before it writes the queue, and `recordTestResult` removes the claim after it saves the result. A crash can therefore leave a test in two places (queued and claimed, or with a result and claimed), but never in none.
 - The repeat-run rebuild skips an abandoned claim when the test is already queued or has a result.
 - A run created before claims were recorded has no claimed file, and reading it gives no claims instead of an `ENOENT` error.
 
-The repeat run rebuild ([file-shard-handler.ts](../../packages/file/src/file-shard-handler.ts)) runs under the results lock. It queues the unclaimed, the failed and the abandoned tests, removes the failed results, and sorts the queue in descending order of `order`, because tests are popped from the end of the array.
+The repeat run rebuild ([file-shard-handler.ts](../../packages/file/src/file-shard-handler.ts)) runs holding the queue, config and results locks. It queues the unclaimed, the failed and the abandoned tests, removes the failed results, and sorts the queue in descending order of `order`, because tests are popped from the end of the array.
 
 ## Consequences
 
 - Shards coordinate only through the files in one directory, so they must share it.
 - Every state change reads and rewrites the whole JSON file, so the cost of a claim grows with the size of the queue.
-- A new write path must use `writeFileAtomic`, and a new lock must respect the order above, or a deadlock between shards becomes possible.
+- A new access must go through `FileStore`, which writes atomically and takes locks in the order above. Nesting two `FileStore` calls bypasses that order and can deadlock shards.
 - A claim that has a result is harmless, so crash recovery needs no cleanup pass.
-- Tests: [file-shard-handler.test.ts](../../tests/unit/file-shard-handler.test.ts). See [adapters.md](../architecture/adapters.md).
+- Tests: [file-store.test.ts](../../tests/unit/file-store.test.ts), [file-shard-handler.test.ts](../../tests/unit/file-shard-handler.test.ts). See [adapters.md](../architecture/adapters.md).
