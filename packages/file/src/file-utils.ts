@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { open, readFile, rename, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { lock } from 'proper-lockfile';
-import type { ClaimedTests } from './types.js';
 
 /** Fast retries for short-held locks; total retry time outlasts the 10s stale timeout (docs/decisions/0009) */
 const LOCK_RETRIES = { retries: 200, minTimeout: 50, maxTimeout: 100, randomize: true };
@@ -68,12 +67,16 @@ export async function createFileIfMissing(file: string, data: string): Promise<v
     }
 }
 
-/** Reads the claimed tests. A run created before claims were recorded has no claimed file, so it has none. */
-export async function readClaimedTests(file: string): Promise<ClaimedTests> {
+/** Parses a JSON file. A missing file gives `whenMissing()` when it is given, and fails otherwise. */
+export async function readJson<T>(file: string, whenMissing?: () => T): Promise<T> {
     try {
-        return JSON.parse(await readFile(file, 'utf-8')) as ClaimedTests;
+        return JSON.parse(await readFile(file, 'utf-8')) as T;
     } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+        if (whenMissing && (error as NodeJS.ErrnoException).code === 'ENOENT') return whenMissing();
         throw error;
     }
+}
+
+export function writeJson(file: string, contents: unknown): Promise<void> {
+    return writeFileAtomic(file, JSON.stringify(contents, null, 2));
 }

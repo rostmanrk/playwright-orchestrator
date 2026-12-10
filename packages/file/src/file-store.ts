@@ -1,9 +1,9 @@
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { inject, injectable } from 'inversify';
 import type { TestItem, TestRun } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
 import { FILE_CONFIG } from './symbols.js';
-import { createFileIfMissing, readClaimedTests, withLock, writeFileAtomic } from './file-utils.js';
+import { createFileIfMissing, readJson, withLock, writeJson } from './file-utils.js';
 import {
     getClaimedRunPath,
     getHistoryRunPath,
@@ -44,11 +44,20 @@ export interface HistoryFile {
 /** docs/decisions/0009 */
 const LOCK_ORDER: LockedRunFile[] = ['queue', 'config', 'results'];
 
-const RUN_FILE_PATHS: Record<keyof RunFileContents, (directory: string, runId: string) => string> = {
-    queue: getRunIdFilePath,
-    config: getRunConfigPath,
-    results: getResultsRunPath,
-    claimed: getClaimedRunPath,
+type RunFileDefinitions = {
+    [Name in keyof RunFileContents]: {
+        path: (directory: string, runId: string) => string;
+        guardedBy: LockedRunFile;
+        whenMissing?: () => RunFileContents[Name];
+    };
+};
+
+const RUN_FILES: RunFileDefinitions = {
+    queue: { path: getRunIdFilePath, guardedBy: 'queue' },
+    config: { path: getRunConfigPath, guardedBy: 'config' },
+    results: { path: getResultsRunPath, guardedBy: 'results' },
+    // A run created before claims were recorded has no claimed file
+    claimed: { path: getClaimedRunPath, guardedBy: 'queue', whenMissing: () => ({}) },
 };
 
 /** The only access to the file adapter's files: it takes their locks in a fixed order and writes them atomically */
@@ -67,10 +76,12 @@ export class FileStore {
         action: (files: RunFiles<Locked>) => Promise<T>,
     ): Promise<T> {
         const locks = LOCK_ORDER.filter((name) => (names as LockedRunFile[]).includes(name));
-        const accessing = <R>(name: keyof RunFileContents, access: () => Promise<R>): Promise<R> =>
-            name === 'claimed' && !locks.includes('queue')
-                ? Promise.reject(new Error('The claimed file needs the queue lock'))
-                : access();
+        const accessing = <R>(name: keyof RunFileContents, access: () => Promise<R>): Promise<R> => {
+            const { guardedBy } = RUN_FILES[name];
+            return locks.includes(guardedBy)
+                ? access()
+                : Promise.reject(new Error(`The ${name} file needs the ${guardedBy} lock`));
+        };
         const files: RunFiles<Locked> = {
             read: (name) => accessing(name, () => this.readRunFile(runId, name)),
             write: (name, contents) => accessing(name, () => this.writeRunFile(runId, name, contents)),
@@ -89,8 +100,8 @@ export class FileStore {
         await createFileIfMissing(file, '{}');
         return withLock(file, () =>
             action({
-                read: async () => JSON.parse(await readFile(file, 'utf-8')) as TestHistories,
-                write: (histories) => writeFileAtomic(file, JSON.stringify(histories, null, 2)),
+                read: () => readJson<TestHistories>(file),
+                write: (histories) => writeJson(file, histories),
             }),
         );
     }
@@ -104,16 +115,11 @@ export class FileStore {
     }
 
     private runFilePath(runId: string, name: keyof RunFileContents): string {
-        return RUN_FILE_PATHS[name](this.directory, runId);
+        return RUN_FILES[name].path(this.directory, runId);
     }
 
-    private async readRunFile<Name extends keyof RunFileContents>(
-        runId: string,
-        name: Name,
-    ): Promise<RunFileContents[Name]> {
-        const file = this.runFilePath(runId, name);
-        if (name === 'claimed') return (await readClaimedTests(file)) as RunFileContents[Name];
-        return JSON.parse(await readFile(file, 'utf-8')) as RunFileContents[Name];
+    private readRunFile<Name extends keyof RunFileContents>(runId: string, name: Name): Promise<RunFileContents[Name]> {
+        return readJson(this.runFilePath(runId, name), RUN_FILES[name].whenMissing);
     }
 
     private writeRunFile<Name extends keyof RunFileContents>(
@@ -121,6 +127,6 @@ export class FileStore {
         name: Name,
         contents: RunFileContents[Name],
     ): Promise<void> {
-        return writeFileAtomic(this.runFilePath(runId, name), JSON.stringify(contents, null, 2));
+        return writeJson(this.runFilePath(runId, name), contents);
     }
 }

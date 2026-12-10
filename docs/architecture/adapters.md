@@ -67,7 +67,7 @@ Details that matter when changing it ([file-store.ts](../../packages/file/src/fi
 - **Atomic writes** (`writeFileAtomic`): write a temp file in the same directory, `fsync` it, rename it over the target, then `fsync` the directory. The directory sync is skipped on Windows, which cannot open a directory. Readers never see a partial file and a crash never leaves a truncated one. See [ADR 0009](../decisions/0009-file-adapter-locking-and-atomic-writes.md).
 - **Claim ordering.** `claimNextTest` writes the claimed file first and the queue second. `recordTestResult` writes the result first and removes the claim last. A crash between the steps leaves a test in both places (claimed and queued, or claimed and with a result). The repeat run skips a claimed test that is already queued or has a result.
 - **Queue order.** The creator sets `reverseSortOrder`, so the array is ascending by `ema` and the next test is taken from the end. A repeat run rewrites the queue sorted by descending `order`, so the end is still the next test. Given a project, `claimNextTest` takes the last test that has the project.
-- A run created before claims were recorded has no claimed file, and `readClaimedTests` treats that as no claims.
+- A run created before claims were recorded has no claimed file, and `FileStore` reads that as no claims.
 
 ## redis
 
