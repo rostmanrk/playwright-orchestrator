@@ -50,6 +50,7 @@ export class TestRunner {
             this.runContext.heartbeatInterval,
             (message) => this.reporter.warn(message),
         );
+        this.handleInterrupts();
         try {
             await this.shardEnvironment.run(config, (environment) => this.runTestsUntilAvailable(environment));
         } finally {
@@ -64,29 +65,28 @@ export class TestRunner {
         await rm(this.runContext.outputFolder, { recursive: true, force: true, maxRetries: 5 });
     }
 
-    private async runTestsUntilAvailable({ config, browsers }: Environment) {
-        const removeInterruptHandler = registerOnInterrupt((signal) => {
+    private handleInterrupts() {
+        registerOnInterrupt((signal) => {
             this.reporter.warn(`Received ${signal}, stopping running tests. Send it again to exit immediately.`);
             this.interruption.abort();
         });
-        try {
-            await runBatches({
-                workers: config.workers,
-                claimNextBatch: () => this.batchClaimer.claimNextBatch(config),
-                runBatch: async (batch, batchNumber) => {
-                    const result = await this.batchProcess.run(batch, batchNumber, {
-                        config,
-                        browsers,
-                        signal: this.interruption.signal,
-                    });
-                    this.outcomes.push(...result.outcomes);
-                    if (result.error) throw result.error;
-                },
-                signal: this.interruption.signal,
-                reportError: (message) => this.reporter.error(message),
-            });
-        } finally {
-            removeInterruptHandler();
-        }
+    }
+
+    private async runTestsUntilAvailable({ config, browsers }: Environment) {
+        await runBatches({
+            workers: config.workers,
+            claimNextBatch: () => this.batchClaimer.claimNextBatch(config),
+            runBatch: async (batch, batchNumber) => {
+                const result = await this.batchProcess.run(batch, batchNumber, {
+                    config,
+                    browsers,
+                    signal: this.interruption.signal,
+                });
+                this.outcomes.push(...result.outcomes);
+                if (result.error) throw result.error;
+            },
+            signal: this.interruption.signal,
+            reportError: (message) => this.reporter.error(message),
+        });
     }
 }
