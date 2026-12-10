@@ -36,10 +36,10 @@ export class RedisAdapter implements Adapter {
     async getReportData(runId: string): Promise<TestRunReport> {
         const client = await this.connection.getClient();
         const { config, shards } = await this.loadTestRunConfig(runId);
-        const keys = this.keys.run(runId);
-        let entries = await client.hVals(keys.reports);
+        const runKeys = this.keys.run(runId);
+        let entries = await client.hVals(runKeys.reports);
         if (entries.length === 0) {
-            entries = await client.lRange(keys.legacyReports, 0, -1);
+            entries = await client.lRange(runKeys.legacyReports, 0, -1);
         }
         return { runId, config, shards, tests: entries.map((entry) => JSON.parse(entry) as TestReport) };
     }
@@ -65,28 +65,28 @@ export class RedisAdapter implements Adapter {
         test: TestItem,
         record: RecordResult,
     ): Promise<void> {
-        const testInfoKeys = this.keys.testInfo(test.testId);
+        const historyKeys = this.keys.testHistory(test.testId);
         const runKeys = this.keys.run(runId);
-        await client.watch([testInfoKeys.history, testInfoKeys.ema]);
+        await client.watch([historyKeys.history, historyKeys.ema]);
         const [ema, history] = await Promise.all([
-            client.get(testInfoKeys.ema),
-            client.lRange(testInfoKeys.history, 0, -1),
+            client.get(historyKeys.ema),
+            client.lRange(historyKeys.history, 0, -1),
         ]);
         const recorded = record({
             ema: +(ema ?? 0),
             history: history.map((item) => JSON.parse(item) as HistoryItem),
         });
-        const transaction = client.multi().del(testInfoKeys.history);
+        const transaction = client.multi().del(historyKeys.history);
         if (recorded.history.length > 0) {
             transaction.rPush(
-                testInfoKeys.history,
+                historyKeys.history,
                 recorded.history.map((item) => JSON.stringify(item)),
             );
         }
         transaction
-            .expire(testInfoKeys.history, this.ttl)
-            .set(testInfoKeys.ema, recorded.ema, { EX: this.ttl })
-            .set(testInfoKeys.fails, recorded.report.fails, { EX: this.ttl })
+            .expire(historyKeys.history, this.ttl)
+            .set(historyKeys.ema, recorded.ema, { EX: this.ttl })
+            .set(historyKeys.fails, recorded.report.fails, { EX: this.ttl })
             .hSet(runKeys.reports, test.testId, JSON.stringify(recorded.report))
             .expire(runKeys.reports, this.ttl)
             .hDel(runKeys.claimed, test.testId)
@@ -101,8 +101,8 @@ export class RedisAdapter implements Adapter {
         runId: string,
     ): Promise<{ config: TestRunConfig; shards: Record<string, TestShard> }> {
         const client = await this.connection.getClient();
-        const keys = this.keys.run(runId);
-        const [config, shards] = (await client.multi().get(keys.config).hGetAll(keys.shards).exec()) as [
+        const runKeys = this.keys.run(runId);
+        const [config, shards] = (await client.multi().get(runKeys.config).hGetAll(runKeys.shards).exec()) as [
             string | null,
             Record<string, string> | null,
         ];

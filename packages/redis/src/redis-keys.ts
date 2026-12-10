@@ -1,6 +1,6 @@
 const TEST_RUN = 'TR';
 const TESTS = 'T';
-const TEST_INFO = 'TI';
+const TEST_HISTORY = 'TI';
 
 export interface RunKeys {
     config: string;
@@ -25,7 +25,7 @@ export interface RunKeys {
 }
 
 /** Shared by every run, so their names cannot change */
-export interface TestInfoKeys {
+export interface TestHistoryKeys {
     ema: string;
     history: string;
     fails: string;
@@ -34,7 +34,7 @@ export interface TestInfoKeys {
 
 export interface RedisKeys {
     run(runId: string): RunKeys;
-    testInfo(testId: string): TestInfoKeys;
+    testHistory(testId: string): TestHistoryKeys;
 }
 
 /** Every key the redis adapter stores, under `namePrefix` */
@@ -59,13 +59,13 @@ export function redisKeys(namePrefix: string): RedisKeys {
                 claimedShards: `${tests}:claimed:shard`,
             };
         },
-        testInfo(testId) {
-            const testInfo = `${namePrefix}:${TEST_INFO}:${testId}`;
+        testHistory(testId) {
+            const testHistory = `${namePrefix}:${TEST_HISTORY}:${testId}`;
             return {
-                ema: `${testInfo}:ema`,
-                history: `${testInfo}:history`,
-                fails: `${testInfo}:fails`,
-                created: `${testInfo}:created`,
+                ema: `${testHistory}:ema`,
+                history: `${testHistory}:history`,
+                fails: `${testHistory}:fails`,
+                created: `${testHistory}:created`,
             };
         },
     };

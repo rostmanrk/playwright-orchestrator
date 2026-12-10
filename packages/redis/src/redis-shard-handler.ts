@@ -55,7 +55,7 @@ export class RedisShardHandler implements ShardHandler {
     }
 
     private async claimFromProjectQueue(project: string): Promise<TestItem | undefined> {
-        const keys = this.keys.run(this.runContext.runId);
+        const runKeys = this.keys.run(this.runContext.runId);
         const client = await this.connection.getClient();
         const script = `${RECORD_CLAIM}
 local item = redis.call('LPOP', KEYS[3])
@@ -64,7 +64,7 @@ if item then
 end
 return nil`;
         const res = (await client.eval(script, {
-            keys: [keys.claimed, keys.claimedShards, keys.queue(project)],
+            keys: [runKeys.claimed, runKeys.claimedShards, runKeys.queue(project)],
             arguments: [String(this.ttl), this.runContext.shardId],
         })) as string | null;
         if (!res) return undefined;
@@ -74,7 +74,7 @@ return nil`;
     }
 
     private async claimFromAnyQueue(): Promise<TestItem | undefined> {
-        const keys = this.keys.run(this.runContext.runId);
+        const runKeys = this.keys.run(this.runContext.runId);
         const script = `${RECORD_CLAIM}
 local item = redis.call('LPOP', KEYS[3])
 if item then
@@ -101,10 +101,10 @@ return nil`;
         const res = (await client.eval(script, {
             // Every key the script touches goes in KEYS, so Redis ACLs and proxies see them
             keys: [
-                keys.claimed,
-                keys.claimedShards,
-                keys.queue(),
-                ...this.projectNames.map((project) => keys.queue(project)),
+                runKeys.claimed,
+                runKeys.claimedShards,
+                runKeys.queue(),
+                ...this.projectNames.map((project) => runKeys.queue(project)),
             ],
             arguments: [String(this.ttl), this.runContext.shardId],
         })) as string | null;
@@ -117,11 +117,12 @@ return nil`;
     async startShard(): Promise<TestRunConfig> {
         const { runId, shardId } = this.runContext;
         const client = await this.connection.getClient();
-        const keys = this.keys.run(runId);
-        const [dbStatus, existingShard] = (await client.multi().get(keys.status).hGet(keys.shards, shardId).exec()) as [
-            string | null,
-            string | null,
-        ];
+        const runKeys = this.keys.run(runId);
+        const [dbStatus, existingShard] = (await client
+            .multi()
+            .get(runKeys.status)
+            .hGet(runKeys.shards, shardId)
+            .exec()) as [string | null, string | null];
         if (!dbStatus) throw new Error(`Run ${runId} not found`);
         const status = +dbStatus as RunStatus;
 
@@ -160,14 +161,14 @@ redis.call('SET', KEYS[6], ARGV[3], 'EX', ttl)
 return 1`;
             await client.eval(script, {
                 keys: [
-                    keys.status,
-                    keys.failed,
-                    keys.queue(),
-                    keys.remainingCount,
-                    keys.remainingTime,
-                    keys.updated,
-                    keys.claimed,
-                    keys.claimedShards,
+                    runKeys.status,
+                    runKeys.failed,
+                    runKeys.queue(),
+                    runKeys.remainingCount,
+                    runKeys.remainingTime,
+                    runKeys.updated,
+                    runKeys.claimed,
+                    runKeys.claimedShards,
                 ],
                 arguments: [
                     String(RunStatus.Finished),
@@ -180,15 +181,18 @@ return 1`;
         } else if (status === RunStatus.Created) {
             await client
                 .multi()
-                .set(keys.status, RunStatus.Run, { EX: this.ttl })
-                .set(keys.updated, new Date().getTime(), { EX: this.ttl })
+                .set(runKeys.status, RunStatus.Run, { EX: this.ttl })
+                .set(runKeys.updated, new Date().getTime(), { EX: this.ttl })
                 .exec();
         }
-        const multi = client.multi().hSet(keys.heartbeats, this.heartbeatEntry()).expire(keys.heartbeats, this.ttl);
+        const multi = client
+            .multi()
+            .hSet(runKeys.heartbeats, this.heartbeatEntry())
+            .expire(runKeys.heartbeats, this.ttl);
         if (!existingShard) {
             multi
-                .hSet(keys.shards, { [shardId]: JSON.stringify({ shardId, started: new Date().getTime() }) })
-                .expire(keys.shards, this.ttl);
+                .hSet(runKeys.shards, { [shardId]: JSON.stringify({ shardId, started: new Date().getTime() }) })
+                .expire(runKeys.shards, this.ttl);
         }
         await multi.exec();
         const config = await this.loadConfig();
@@ -198,11 +202,11 @@ return 1`;
 
     private async getDeadShardIds(runId: string): Promise<string[]> {
         const client = await this.connection.getClient();
-        const keys = this.keys.run(runId);
+        const runKeys = this.keys.run(runId);
         const [dbShards, heartbeats] = (await client
             .multi()
-            .hGetAll(keys.shards)
-            .hGetAll(keys.heartbeats)
+            .hGetAll(runKeys.shards)
+            .hGetAll(runKeys.heartbeats)
             .exec()) as unknown as [Record<string, string>, Record<string, string>];
         // aliveUntil is kept in its own hash, so a heartbeat does not rewrite the shard's JSON
         const shards = Object.fromEntries(
@@ -227,17 +231,17 @@ return 1`;
 
     async finishShard(): Promise<void> {
         const { runId, shardId } = this.runContext;
-        const keys = this.keys.run(runId);
+        const runKeys = this.keys.run(runId);
         const client = await this.connection.getClient();
-        const dbShards = await client.hGet(keys.shards, shardId);
+        const dbShards = await client.hGet(runKeys.shards, shardId);
         const multi = client
             .multi()
-            .set(keys.status, RunStatus.Finished, { EX: this.ttl })
-            .set(keys.updated, new Date().getTime(), { EX: this.ttl });
+            .set(runKeys.status, RunStatus.Finished, { EX: this.ttl })
+            .set(runKeys.updated, new Date().getTime(), { EX: this.ttl });
         if (dbShards) {
             const shardData = JSON.parse(dbShards);
             shardData.finished ??= new Date().getTime();
-            multi.hSet(keys.shards, { [shardId]: JSON.stringify(shardData) }).expire(keys.shards, this.ttl);
+            multi.hSet(runKeys.shards, { [shardId]: JSON.stringify(shardData) }).expire(runKeys.shards, this.ttl);
         }
         await multi.exec();
     }
@@ -251,9 +255,9 @@ return 1`;
     }
 
     async getRemainingCounters(): Promise<{ remainingCount: number; remainingTime: number }> {
-        const keys = this.keys.run(this.runContext.runId);
+        const runKeys = this.keys.run(this.runContext.runId);
         const client = await this.connection.getClient();
-        const [count, time] = (await client.multi().get(keys.remainingCount).get(keys.remainingTime).exec()) as [
+        const [count, time] = (await client.multi().get(runKeys.remainingCount).get(runKeys.remainingTime).exec()) as [
             string | null,
             string | null,
         ];
@@ -264,8 +268,8 @@ return 1`;
     }
 
     private async decrementCounters(ema: number): Promise<void> {
-        const keys = this.keys.run(this.runContext.runId);
+        const runKeys = this.keys.run(this.runContext.runId);
         const client = await this.connection.getClient();
-        await client.multi().incrBy(keys.remainingCount, -1).incrByFloat(keys.remainingTime, -ema).exec();
+        await client.multi().incrBy(runKeys.remainingCount, -1).incrByFloat(runKeys.remainingTime, -ema).exec();
     }
 }

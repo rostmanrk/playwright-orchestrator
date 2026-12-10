@@ -27,7 +27,7 @@ describe('redisKeys', () => {
     });
 
     it('names the keys of a test history shared by every run', () => {
-        expect(keys.testInfo('test-id')).toEqual({
+        expect(keys.testHistory('test-id')).toEqual({
             ema: 'pw:TI:test-id:ema',
             history: 'pw:TI:test-id:history',
             fails: 'pw:TI:test-id:fails',
