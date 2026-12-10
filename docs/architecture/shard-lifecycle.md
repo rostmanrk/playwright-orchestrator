@@ -77,7 +77,8 @@ while true:
 The shard is finished and teardown runs even when setup fails part way:
 
 - `runTests` calls `finishShard` in a `finally`, after the heartbeat is stopped and the summary is printed.
-- `setupAndRunTests` calls `runTeardown` in a `finally`, so a failure in global setup or a setup project still undoes what was done.
+- [ShardEnvironment](../../packages/core/src/runner/shard-environment.ts) runs the batch loop inside the shard environment and tears down whatever it started, in reverse: teardown projects, global teardown (both also after global setup failed part way), the temporary config, web servers, browsers. When a browser fails to launch, the error is thrown without waiting for the web servers to start, and they are stopped.
+- Every teardown step runs even when another fails. A setup or batch-loop error is thrown and teardown errors are only reported; otherwise the first teardown error is thrown.
 
 A version mismatch between the CLI and the run returns before the heartbeat starts and before `finishShard`. See [ADR 0013](../decisions/0013-runs-resumable-only-by-same-version.md).
 
@@ -85,9 +86,9 @@ A version mismatch between the CLI and the run returns before the heartbeat star
 
 [register-on-exit.ts](../../packages/core/src/helpers/register-on-exit.ts) handles `SIGINT`, `SIGTERM` and `SIGHUP`:
 
-- The first signal, when an interrupt handler is registered, sets the exit code to `128 + signal number` and calls the handlers. The runner's handler warns and aborts an `AbortController`. No new batch is claimed after that.
+- The first signal, when an interrupt handler is registered, sets the exit code to `128 + signal number` and calls the handlers. The runner's handler warns and aborts an `AbortController`. No new batch is claimed after that. The handler is registered just before the shard environment starts and stays registered until the process exits, so a first signal during setup or teardown lets them finish and `finishShard` complete.
 - [playwright-cli.ts](../../packages/core/src/helpers/playwright-cli.ts) listens to that abort signal and sends `SIGINT` to its Playwright process. Playwright stops gracefully on `SIGINT`: it reports running tests as interrupted and writes its reports. `SIGTERM` would kill it without that. A process started after the abort resolves at once with no exit code, so its tests are saved as failed.
-- A second signal, or any signal while no interrupt handler is registered (for example during setup), runs the exit callbacks (temporary file cleanup) and exits at once with `128 + signal number`.
+- A second signal, or any signal while no interrupt handler is registered (for example while `startShard` runs), runs the exit callbacks (temporary file cleanup) and exits at once with `128 + signal number`.
 - When `--fail-on-test-failure` is set and the run failed, [run.ts](../../packages/core/src/commands/run.ts) sets the exit code to 1 only if it is not already set, so the signal's exit code is kept.
 
 The interrupted tests are saved as failed, and a repeat run queues them. Reasons: [ADR 0008](../decisions/0008-graceful-sigint-two-signal-exit.md).

@@ -40,6 +40,6 @@ With `--fail-on-test-failure`, [run.ts](../../packages/core/src/commands/run.ts)
 - A stopped shard leaves a consistent run: results saved, shard finished, teardown done. The remaining queue is still available to other shards and to a repeat run.
 - The graceful stop takes as long as Playwright takes to wind down. A stuck test delays the exit until the user sends the signal again. Many CI systems follow SIGTERM with SIGKILL after a grace period, which cuts the graceful stop short. In that case [0006](0006-claims-and-heartbeat-dead-shard-detection.md) recovers the tests.
 - The exit code is the conventional `128 + n`, so CI sees the run as interrupted and not as failed tests.
-- A signal that arrives before the batch loop starts (during setup) or after it ends has no interrupt handler and exits at once. Teardown is not run in that case, only the exit callbacks.
+- The handler is registered just before the shard environment starts and stays registered until the process exits. A first signal during setup or teardown lets them finish and `finishShard` complete; setup is not cut short, so after a first signal during a slow setup the shard waits for it, and no batch is claimed. A signal before that (while `startShard` runs) has no interrupt handler and exits at once, running only the exit callbacks.
 - Interrupt behaviour is covered by [interrupt.test.ts](../../tests/integration/interrupt.test.ts).
 - See the signals section of [shard-lifecycle.md](../architecture/shard-lifecycle.md).

@@ -1,4 +1,4 @@
-import { inject, injectable, preDestroy } from 'inversify';
+import { inject, injectable } from 'inversify';
 import { SYMBOLS } from '../symbols.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
 import { loadPlaywrightModule, PlaywrightConfigLoader } from '../helpers/playwright-config.js';
@@ -34,7 +34,6 @@ export class WebServerManager {
         await promise;
     }
 
-    @preDestroy()
     async stopServers(): Promise<void> {
         await Promise.all(this.plugins.map((p: any) => p.teardown()));
         this.plugins = [];

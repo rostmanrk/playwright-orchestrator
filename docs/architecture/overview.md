@@ -37,18 +37,18 @@ The adapters are described in [adapters.md](adapters.md).
 1. `startShard` registers the shard and returns the run config. If the run was finished, this starts a repeat run. See [shard-lifecycle.md](shard-lifecycle.md).
 2. The runner stops if the run was created by a different CLI version ([ADR 0013](../decisions/0013-runs-resumable-only-by-same-version.md)).
 3. The heartbeat starts ([heartbeat.ts](../../packages/core/src/runner/heartbeat.ts)). From here on `finishShard` always runs.
-4. Browser servers and web servers start in parallel ([browser-manager.ts](../../packages/core/src/runner/browser-manager.ts), [web-server-manager.ts](../../packages/core/src/runner/web-server-manager.ts)). A temporary Playwright config is written that disables the web server, global setup and project dependencies, and points projects at the browser servers.
-5. [GlobalSetupManager](../../packages/core/src/runner/global-setup-manager.ts) runs global setup and the setup projects. Its teardown runs even if setup fails part way.
+4. [ShardEnvironment](../../packages/core/src/runner/shard-environment.ts) starts the shard environment. It loads the Playwright config, then starts browser servers and web servers in parallel ([browser-manager.ts](../../packages/core/src/runner/browser-manager.ts), [web-server-manager.ts](../../packages/core/src/runner/web-server-manager.ts)). It writes a temporary Playwright config that disables the web server, global setup and project dependencies, and points projects at the browser servers.
+5. [GlobalSetupManager](../../packages/core/src/runner/global-setup-manager.ts) runs global setup and the setup projects. The batch loop then runs inside the environment.
 6. The batch loop ([batch-loop.ts](../../packages/core/src/runner/batch-loop.ts)) claims batches while a worker slot is free. [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts) claims each batch through the `ShardHandler`, sized by `--batch-mode`. See [scheduling.md](scheduling.md).
 7. For each batch, [BatchProcess](../../packages/core/src/runner/batch-process.ts) spawns `playwright test` through the `PlaywrightCli` in [playwright-cli.ts](../../packages/core/src/helpers/playwright-cli.ts) with `--workers 1` and two reporters: `blob` and [test-result-reporter](../../packages/core/src/playwright-tools/test-result-reporter.ts). The reporter prints one JSON line per test begin and end.
 8. The batch process parses the lines and feeds them to [BatchOutcome](../../packages/core/src/runner/batch-outcome.ts). When Playwright exits, the batch outcome decides each test's status and the batch process saves the results through the adapter. See [test-status.md](test-status.md).
-9. After the loop, teardown runs, the summary is printed and `finishShard` marks the run finished.
+9. After the loop the environment is torn down: teardown projects, global teardown, the temporary config, web servers, browsers. Then the summary is printed and `finishShard` marks the run finished.
 
 Running `run` on a finished run starts a repeat run: failed tests, tests whose shard died, and tests never claimed go back on the queue.
 
 ## Dependency injection
 
-- [command-hoc.ts](../../packages/core/src/commands/command-hoc.ts) `handle()` creates an Inversify container for each command invocation. When the command ends it calls `unbindAllAsync`, which runs `@preDestroy` hooks. This is how browsers, web servers, database pools and clients are closed. On an error, `handle()` writes the full error to a private log file in the temp directory ([ADR 0015](../decisions/0015-private-complete-error-logs.md)).
+- [command-hoc.ts](../../packages/core/src/commands/command-hoc.ts) `handle()` creates an Inversify container for each command invocation. When the command ends it calls `unbindAllAsync`, which runs `@preDestroy` hooks. This is how database pools and clients are closed. Browsers and web servers are stopped by the shard environment. On an error, `handle()` writes the full error to a private log file in the temp directory ([ADR 0015](../decisions/0015-private-complete-error-logs.md)).
 - Tokens are in [symbols.ts](../../packages/core/src/symbols.ts) (`SYMBOLS`).
 - `run` binds its services in `registerServices()` in [run.ts](../../packages/core/src/commands/run.ts). The batch modes are policy functions inside [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts), which is bound once.
 - The adapter's `register` function binds `Adapter`, `Initializer`, `ShardHandler` and `TestRunCreator`.

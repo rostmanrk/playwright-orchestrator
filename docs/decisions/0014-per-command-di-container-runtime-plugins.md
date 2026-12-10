@@ -19,7 +19,7 @@ Before commit 5e8a2ff the adapter was one large class that every storage subclas
 
 ## Decision
 
-Each command invocation creates its own Inversify `Container`. [handle()](../../packages/core/src/commands/command-hoc.ts) builds it, passes it to the command body and, in a `finally` block, calls `container.unbindAllAsync()`. Unbinding runs the `@preDestroy` hooks of the bound services, which is how [BrowserManager](../../packages/core/src/runner/browser-manager.ts), [WebServerManager](../../packages/core/src/runner/web-server-manager.ts), the pg pool, the mysql pool and the redis client are closed, also when the command throws.
+Each command invocation creates its own Inversify `Container`. [handle()](../../packages/core/src/commands/command-hoc.ts) builds it, passes it to the command body and, in a `finally` block, calls `container.unbindAllAsync()`. Unbinding runs the `@preDestroy` hooks of the bound services, which is how the pg pool, the mysql pool and the redis client are closed, also when the command throws. Browsers and web servers are not closed this way: the [shard environment](../../packages/core/src/runner/shard-environment.ts) stops them after the batch loop, before the shard is finished, because global teardown needs them and must run first.
 
 Adapters are plugins that are loaded at runtime. [plugins-list.ts](../../packages/core/src/plugins-list.ts) holds the list of storage names. [plugin.ts](../../packages/core/src/helpers/plugin.ts) tries `import('@playwright-orchestrator/<name>')` for each name and skips the ones that are not installed. Every adapter package exports:
 
@@ -34,7 +34,7 @@ The file carries the comment "before renaming this file fix GHA workflow". [pr.y
 
 - Installing a backend is the only step to enable it, and a missing one is only a missing subcommand.
 - A container lives as long as one command, so singletons are shared only within one command.
-- A new service that holds an external resource must have a `@preDestroy` hook and be bound in the container, or it is not closed when the command ends.
+- A new service that holds an external resource for the whole command must have a `@preDestroy` hook and be bound in the container, or it is not closed when the command ends. A resource the shard environment starts is stopped in its teardown instead.
 - Adding a storage backend means a new package, an entry in `plugins-list.ts` and the four classes. The steps are in CLAUDE.md and [adapters.md](../architecture/adapters.md).
 - Every adapter implements the same interfaces, so a behaviour change to `ShardHandler`, `Adapter` or `TestRunCreator` has to be made in all six, and the shared e2e snapshots enforce it.
 - The import path is built from the name, so a backend's package name has to be `@playwright-orchestrator/<name>`.

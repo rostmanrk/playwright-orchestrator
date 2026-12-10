@@ -23,11 +23,6 @@ export class GlobalSetupManager {
         await this.runSetupProjects(config, browsers);
     }
 
-    async runTeardown(config: TestRunConfig, browsers: Record<string, string>): Promise<void> {
-        await this.runTeardownProjects(config, browsers);
-        await this.runGlobalTeardown();
-    }
-
     private async runGlobalSetup(): Promise<void> {
         const playwrightConfig = this.configLoader.getConfig();
         if (!playwrightConfig?.globalSetups?.length) return;
@@ -58,7 +53,7 @@ export class GlobalSetupManager {
         }
     }
 
-    private async runTeardownProjects(config: TestRunConfig, browsers: Record<string, string>): Promise<void> {
+    async runTeardownProjects(config: TestRunConfig, browsers: Record<string, string>): Promise<void> {
         const projects = this.collectTeardownProjects(config.projects);
         if (!projects || projects.length === 0) return;
 
@@ -158,7 +153,7 @@ export class GlobalSetupManager {
         return result;
     }
 
-    private async runGlobalTeardown(): Promise<void> {
+    async runGlobalTeardown(): Promise<void> {
         const playwrightConfig = this.configLoader.getConfig();
         if (!playwrightConfig?.globalTeardowns?.length && !this.globalSetupTeardowns.length) return;
         const promise = this.executeTeardowns(playwrightConfig);
