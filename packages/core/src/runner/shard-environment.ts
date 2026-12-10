@@ -5,7 +5,8 @@ import * as uuid from 'uuid';
 import { inject, injectable } from 'inversify';
 import type { TestRunConfig } from '../types/adapters.js';
 import { SYMBOLS } from '../symbols.js';
-import { PlaywrightConfigLoader } from '../helpers/playwright-config.js';
+import { loadPlaywrightConfig } from '../helpers/playwright-config.js';
+import type { PlaywrightCli } from '../helpers/playwright-cli.js';
 import { registerOnExit } from '../helpers/register-on-exit.js';
 import { toError } from '../helpers/error.js';
 import { BrowserManager } from './browser-manager.js';
@@ -14,10 +15,9 @@ import { GlobalSetupManager } from './global-setup-manager.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
 
 export interface Environment {
-    /** The run config with `configFile` pointing at the temporary config */
     config: TestRunConfig;
-    /** Browser server endpoints by project name */
-    browsers: Record<string, string>;
+    /** Runs Playwright with the temporary config, which points projects at the shard's browser servers */
+    playwright: PlaywrightCli;
 }
 
 @injectable()
@@ -26,10 +26,10 @@ export class ShardEnvironment {
 
     constructor(
         @inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter,
-        @inject(SYMBOLS.PlaywrightConfigLoader) private readonly configLoader: PlaywrightConfigLoader,
         @inject(SYMBOLS.BrowserManager) private readonly browserManager: BrowserManager,
         @inject(SYMBOLS.WebServerManager) private readonly webServerManager: WebServerManager,
         @inject(SYMBOLS.GlobalSetupManager) private readonly globalSetupManager: GlobalSetupManager,
+        @inject(SYMBOLS.PlaywrightCli) private readonly playwrightCli: PlaywrightCli,
     ) {
         registerOnExit(() => {
             for (const file of this.tempConfigFiles) {
@@ -47,25 +47,27 @@ export class ShardEnvironment {
         const teardowns: (() => Promise<void>)[] = [];
         let failure: { error: unknown } | undefined;
         try {
-            await this.configLoader.loadPlaywrightConfig(config.configFile);
+            if (!config.configFile) throw new Error('No config file provided');
+            const playwrightConfig = await loadPlaywrightConfig(config.configFile);
             teardowns.push(() => this.browserManager.closeBrowsers());
             teardowns.push(() => this.webServerManager.stopServers());
             const browsersStarting = this.browserManager.runBrowsers(config);
             let browsers: Record<string, string>;
             try {
-                [browsers] = await Promise.all([browsersStarting, this.webServerManager.startServers()]);
+                [browsers] = await Promise.all([
+                    browsersStarting,
+                    this.webServerManager.startServers(playwrightConfig),
+                ]);
             } catch (error) {
                 // Web servers can be stopped while starting, but a browser still launching would be missed
                 await browsersStarting.catch(() => {});
                 throw error;
             }
-            const environment = {
-                config: { ...config, configFile: await this.writeTempConfig(config.configFile, teardowns) },
-                browsers,
-            };
-            teardowns.push(() => this.globalSetupManager.runGlobalTeardown());
-            teardowns.push(() => this.globalSetupManager.runTeardownProjects(environment.config, environment.browsers));
-            await this.globalSetupManager.runSetup(environment.config, environment.browsers);
+            const tempConfigFile = await this.writeTempConfig(config.configFile, browsers, teardowns);
+            const environment: Environment = { config, playwright: withConfig(this.playwrightCli, tempConfigFile) };
+            teardowns.push(() => this.globalSetupManager.runGlobalTeardown(playwrightConfig));
+            teardowns.push(() => this.globalSetupManager.runTeardownProjects(environment));
+            await this.globalSetupManager.runSetup(environment, playwrightConfig);
             await body(environment);
         } catch (error) {
             failure = { error };
@@ -96,14 +98,14 @@ export class ShardEnvironment {
 
     /** Writes a config that disables what the shard runs itself and points projects at the browser servers */
     private async writeTempConfig(
-        file: string | undefined,
+        file: string,
+        browsers: Record<string, string>,
         teardowns: (() => Promise<void>)[],
-    ): Promise<string | undefined> {
-        if (!file) return;
+    ): Promise<string> {
         const content = `
 import config from '${path.resolve(file).replace(/\\/g, '/')}';
 
-const browsers: Record<string, string> = JSON.parse(process.env.PLAYWRIGHT_ORCHESTRATOR_BROWSERS ?? '{}');
+const browsers: Record<string, string> = ${JSON.stringify(browsers)};
 
 config.webServer = undefined;
 config.globalSetup = undefined;
@@ -130,4 +132,12 @@ export default config;`;
         await writeFile(tempFile, content);
         return tempFile;
     }
+}
+
+/** A Playwright CLI that runs with `configFile` */
+function withConfig(playwrightCli: PlaywrightCli, configFile: string): PlaywrightCli {
+    return {
+        supportsTestList: playwrightCli.supportsTestList,
+        run: (args, onLine, env, signal) => playwrightCli.run([...args, '--config', configFile], onLine, env, signal),
+    };
 }

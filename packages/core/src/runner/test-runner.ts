@@ -73,14 +73,14 @@ export class TestRunner {
         });
     }
 
-    private async runTestsUntilAvailable({ config, browsers }: Environment) {
+    private async runTestsUntilAvailable({ config, playwright }: Environment) {
         await runBatches({
             workers: config.workers,
             claimNextBatch: () => this.batchClaimer.claimNextBatch(config),
             runBatch: async (batch, batchNumber) => {
                 const result = await this.batchProcess.run(batch, batchNumber, {
                     config,
-                    browsers,
+                    playwright,
                     signal: this.interruption.signal,
                 });
                 this.outcomes.push(...result.outcomes);

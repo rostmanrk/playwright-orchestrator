@@ -1,6 +1,5 @@
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import { injectable } from 'inversify';
 
 export interface PlaywrightConfig {
     config: any;
@@ -24,25 +23,10 @@ function loadPwAbsolute(relPath: string): any {
     return req(join(dirname(req.resolve('playwright/package.json')), relPath));
 }
 
-@injectable()
-export class PlaywrightConfigLoader {
-    private cached: PlaywrightConfig | undefined;
-
-    getConfig(): PlaywrightConfig {
-        if (!this.cached) {
-            throw new Error('PlaywrightConfigLoader.load() must be called at least once before accessing the config');
-        }
-        return this.cached;
-    }
-
-    async loadPlaywrightConfig(configFile: string | undefined): Promise<void> {
-        if (!configFile) {
-            throw new Error('No config file provided');
-        }
-        const { loadConfig, resolveConfigLocation } = loadConfigFunctions();
-        const location = resolveConfigLocation(resolve(configFile));
-        this.cached = await loadConfig(location, {});
-    }
+export async function loadPlaywrightConfig(configFile: string): Promise<PlaywrightConfig> {
+    const { loadConfig, resolveConfigLocation } = loadConfigFunctions();
+    const location = resolveConfigLocation(resolve(configFile));
+    return (await loadConfig(location, {})) as PlaywrightConfig;
 }
 
 function loadConfigFunctions(): {

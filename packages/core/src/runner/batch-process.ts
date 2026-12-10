@@ -17,11 +17,9 @@ import { makeGrepPatterns } from '../helpers/regex.js';
 import { toError } from '../helpers/error.js';
 import { BatchOutcome, entryPassed, type BatchEntryOutcome, type BatchResult } from './batch-outcome.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
+import type { Environment } from './shard-environment.js';
 
-export interface BatchContext {
-    config: TestRunConfig;
-    /** Browser server endpoints by project name */
-    browsers: Record<string, string>;
+export interface BatchContext extends Environment {
     /** Aborting interrupts Playwright with SIGINT */
     signal: AbortSignal;
 }
@@ -47,7 +45,6 @@ export class BatchProcess {
 
     constructor(
         @inject(SYMBOLS.RunContext) private readonly runContext: TestRunContext,
-        @inject(SYMBOLS.PlaywrightCli) private readonly playwrightCli: PlaywrightCli,
         @inject(SYMBOLS.Adapter) private readonly adapter: Adapter,
         @inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter,
     ) {
@@ -67,7 +64,7 @@ export class BatchProcess {
     async run(
         tests: TestItem[],
         batchNumber: number,
-        { config, browsers, signal }: BatchContext,
+        { config, playwright, signal }: BatchContext,
     ): Promise<BatchResult> {
         let batch: RunningBatch;
         try {
@@ -82,16 +79,13 @@ export class BatchProcess {
         this.testListFiles.add(testListFile);
         let exitCode: number | null;
         try {
-            const selection = await this.selectTests(tests, testListFile);
-            exitCode = await this.playwrightCli.run(
+            const selection = await this.selectTests(tests, testListFile, playwright);
+            exitCode = await playwright.run(
                 this.buildArgs(tests, config, selection),
                 (line, isError) => this.handleLine(batch, line, isError),
                 {
                     ...process.env,
                     PLAYWRIGHT_BLOB_OUTPUT_FILE: batchArtifact,
-                    ...(config.configFile && {
-                        PLAYWRIGHT_ORCHESTRATOR_BROWSERS: JSON.stringify(browsers),
-                    }),
                     PLAYWRIGHT_ORCHESTRATOR_GROUPING: config.options.grouping,
                 },
                 signal,
@@ -124,8 +118,8 @@ export class BatchProcess {
     }
 
     /** Arguments that make Playwright run exactly the batch's tests */
-    private async selectTests(tests: TestItem[], testListFile: string): Promise<string[]> {
-        if (!this.playwrightCli.supportsTestList || !canSelectWithTestList(tests)) {
+    private async selectTests(tests: TestItem[], testListFile: string, playwright: PlaywrightCli): Promise<string[]> {
+        if (!playwright.supportsTestList || !canSelectWithTestList(tests)) {
             return ['--grep', tests.flatMap(({ meta }) => makeGrepPatterns(meta)).join('|')];
         }
         await writeFile(testListFile, buildTestList(tests));
@@ -146,9 +140,6 @@ export class BatchProcess {
         args.push('--reporter', 'blob,@playwright-orchestrator/core/test-result-reporter');
         for (const project of projects) {
             args.push('--project', project);
-        }
-        if (config.configFile) {
-            args.push('--config', config.configFile);
         }
         return args;
     }

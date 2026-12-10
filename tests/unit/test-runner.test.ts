@@ -6,7 +6,7 @@ import { TestRunner } from '../../packages/core/src/runner/test-runner.js';
 import type { ShardHandler } from '../../packages/core/src/adapters/shard-handler.js';
 import type { ShardEnvironment, Environment } from '../../packages/core/src/runner/shard-environment.js';
 import type { BatchClaimer } from '../../packages/core/src/batch/batch-claimer.js';
-import type { BatchProcess } from '../../packages/core/src/runner/batch-process.js';
+import type { BatchContext, BatchProcess } from '../../packages/core/src/runner/batch-process.js';
 import type { BatchEntryOutcome, BatchResult } from '../../packages/core/src/runner/batch-outcome.js';
 import type { TestExecutionReporter } from '../../packages/core/src/runner/test-execution-reporter.js';
 import type { PlaywrightCli } from '../../packages/core/src/helpers/playwright-cli.js';
@@ -79,7 +79,7 @@ function makeRunner(options: RunnerOptions = {}) {
             try {
                 options.duringSetup?.(interrupt);
                 if (options.setupError) throw options.setupError;
-                await body({ config: runConfig, browsers: {} });
+                await body({ config: runConfig, playwright: environmentPlaywright });
             } finally {
                 steps.push('stopEnvironment');
             }
@@ -92,11 +92,11 @@ function makeRunner(options: RunnerOptions = {}) {
             return Promise.resolve(queue.shift()?.outcomes.map(({ test }) => test));
         }),
     } as unknown as BatchClaimer;
-    const signals: AbortSignal[] = [];
+    const batchContexts: BatchContext[] = [];
     const batchProcess = {
-        run: vi.fn(async (_tests: unknown, batchNumber: number, { signal }: { signal: AbortSignal }) => {
+        run: vi.fn(async (_tests: unknown, batchNumber: number, context: BatchContext) => {
             steps.push(`batch ${batchNumber}`);
-            signals.push(signal);
+            batchContexts.push(context);
             await options.duringBatch?.();
             return options.batches![batchNumber - 1];
         }),
@@ -109,6 +109,7 @@ function makeRunner(options: RunnerOptions = {}) {
         }),
     } as unknown as TestExecutionReporter;
     const playwrightCli = { supportsTestList: options.supportsTestList ?? true } as PlaywrightCli;
+    const environmentPlaywright = { supportsTestList: true } as PlaywrightCli;
     const onInterrupt: OnInterrupt = vi.fn((handler) => {
         steps.push('listen');
         interruptHandler = handler;
@@ -131,14 +132,14 @@ function makeRunner(options: RunnerOptions = {}) {
         playwrightCli,
         onInterrupt,
     );
-    return { runner, steps, reporter, signals };
+    return { runner, steps, reporter, config, batchContexts, environmentPlaywright };
 }
 
 describe('TestRunner.runTests', () => {
     it('removes the previous output, runs every batch in the environment, then prints the summary and finishes the shard', async () => {
         const passedA = outcome('a', TestStatus.Passed);
         const passedB = outcome('b', TestStatus.Passed);
-        const { runner, steps, reporter } = makeRunner({
+        const { runner, steps, reporter, config, batchContexts, environmentPlaywright } = makeRunner({
             batches: [{ outcomes: [passedA] }, { outcomes: [passedB] }],
         });
 
@@ -158,6 +159,10 @@ describe('TestRunner.runTests', () => {
             'finishShard',
         ]);
         expect(reporter.printSummary).toHaveBeenCalledWith([passedA, passedB]);
+        for (const context of batchContexts) {
+            expect(context.config).toBe(config);
+            expect(context.playwright).toBe(environmentPlaywright);
+        }
     });
 
     it('resolves false when a test failed', async () => {
@@ -226,7 +231,7 @@ describe('TestRunner.runTests', () => {
 
     it('aborts the signal of a running batch when interrupted', async () => {
         let interruptDuringBatch: Interrupt | undefined;
-        const { runner, signals } = makeRunner({
+        const { runner, batchContexts } = makeRunner({
             batches: [{ outcomes: [outcome('a', TestStatus.Passed)] }],
             duringSetup: (interrupt) => {
                 interruptDuringBatch = interrupt;
@@ -239,8 +244,8 @@ describe('TestRunner.runTests', () => {
 
         await runner.runTests();
 
-        expect(signals).toHaveLength(1);
-        expect(signals[0].aborted).toBe(true);
+        expect(batchContexts).toHaveLength(1);
+        expect(batchContexts[0].signal.aborted).toBe(true);
     });
 
     it('starts listening for interrupts after the shard starts and before the environment starts', async () => {

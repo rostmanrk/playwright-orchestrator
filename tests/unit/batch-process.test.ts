@@ -79,7 +79,7 @@ function makeBatchConfig({ repeatEach = 1, ...overrides }: ConfigOverrides & { r
     });
 }
 
-function makeBatchProcess(playwrightCli: PlaywrightCli) {
+function makeBatchProcess() {
     const adapter = { recordTestResult: vi.fn().mockResolvedValue(undefined) } as unknown as Adapter;
     const reporter = new TestExecutionReporter();
     const rows = {
@@ -99,7 +99,6 @@ function makeBatchProcess(playwrightCli: PlaywrightCli) {
             heartbeatInterval: 15_000,
             heartbeatTimeout: 60_000,
         },
-        playwrightCli,
         adapter,
         reporter,
     );
@@ -124,9 +123,9 @@ function startBatch(
         setup,
     }: BatchOptions = {},
 ) {
-    const batch = makeBatchProcess(playwright.playwrightCli);
+    const batch = makeBatchProcess();
     setup?.(batch);
-    const result = batch.batchProcess.run(tests, 3, { config, browsers: { chrome: 'ws://browser' }, signal });
+    const result = batch.batchProcess.run(tests, 3, { config, playwright: playwright.playwrightCli, signal });
     return { result, runs: playwright.runs, ...batch };
 }
 
@@ -171,12 +170,12 @@ describe('BatchProcess — test selection', () => {
 });
 
 describe('BatchProcess — Playwright invocation', () => {
-    it('passes the user arguments, one worker, the reporters, each project once and the config', async () => {
+    it('passes the user arguments, one worker, the reporters and each project once', async () => {
         const tests = [
             makeTestItem('foo', { meta: { projects: ['chrome', 'firefox'] } }),
             makeTestItem('bar', { meta: { projects: ['chrome'] } }),
         ];
-        const config = makeBatchConfig({ args: ['--retries', '1'], configFile: 'tmp.config.ts' });
+        const config = makeBatchConfig({ args: ['--retries', '1'] });
 
         const { run } = await runBatch(tests, { config });
 
@@ -191,18 +190,15 @@ describe('BatchProcess — Playwright invocation', () => {
             'chrome',
             '--project',
             'firefox',
-            '--config',
-            'tmp.config.ts',
         ]);
     });
 
-    it('names the blob file, passes the browsers with a config file, and the grouping', async () => {
-        const config = makeBatchConfig({ configFile: 'tmp.config.ts', options: { grouping: Grouping.Test } });
+    it('names the blob file and passes the grouping', async () => {
+        const config = makeBatchConfig({ options: { grouping: Grouping.Test } });
 
         const { run } = await runBatch([makeTestItem('foo')], { config });
 
         expect(run.env.PLAYWRIGHT_BLOB_OUTPUT_FILE).toMatch(/^blob-reports[\\/][0-9a-f-]{36}\.zip$/);
-        expect(run.env.PLAYWRIGHT_ORCHESTRATOR_BROWSERS).toBe('{"chrome":"ws://browser"}');
         expect(run.env.PLAYWRIGHT_ORCHESTRATOR_GROUPING).toBe(Grouping.Test);
     });
 
@@ -215,12 +211,6 @@ describe('BatchProcess — Playwright invocation', () => {
         const { run } = await runBatch([makeTestItem('foo')]);
 
         expect(run.env.ORCHESTRATOR_TEST_VARIABLE).toBe('kept');
-    });
-
-    it('passes no browsers without a config file', async () => {
-        const { run } = await runBatch([makeTestItem('foo')]);
-
-        expect(run.env).not.toHaveProperty('PLAYWRIGHT_ORCHESTRATOR_BROWSERS');
     });
 
     it('passes the interrupt signal to Playwright', async () => {

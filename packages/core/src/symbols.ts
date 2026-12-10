@@ -11,7 +11,6 @@ export const SYMBOLS = {
     TestExecutionReporter: Symbol.for('TestExecutionReporter'),
     RunContext: Symbol.for('RunContext'),
     GlobalSetupManager: Symbol.for('GlobalSetupManager'),
-    PlaywrightConfigLoader: Symbol.for('PlaywrightConfigLoader'),
     PlaywrightCli: Symbol.for('PlaywrightCli'),
     BatchProcess: Symbol.for('BatchProcess'),
     ShardEnvironment: Symbol.for('ShardEnvironment'),
