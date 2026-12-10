@@ -1,27 +1,14 @@
 import { injectable, inject, injectFromBase } from 'inversify';
 import { BaseTestRunCreator, TestStatus } from '@playwright-orchestrator/core';
 import type { TestItem, TestSortItem, TestRun } from '@playwright-orchestrator/core';
-import type { CreateArgs } from './create-args.js';
-import { readFile, mkdir } from 'node:fs/promises';
-import { createFileIfMissing, withLock, writeFileAtomic } from './file-utils.js';
-import { FILE_CONFIG } from './symbols.js';
-import {
-    getRunIdFilePath,
-    getRunConfigPath,
-    getHistoryRunPath,
-    getResultsRunPath,
-    getClaimedRunPath,
-} from './file-paths.js';
-import { TestHistoryItem } from './types.js';
+import { FileStore } from './file-store.js';
+import { FILE_STORE } from './symbols.js';
 
 @injectable()
 @injectFromBase({ extendProperties: true, extendConstructorArguments: false })
 export class FileTestRunCreator extends BaseTestRunCreator {
-    private readonly dir: string;
-
-    constructor(@inject(FILE_CONFIG) createArgs: CreateArgs) {
+    constructor(@inject(FILE_STORE) private readonly store: FileStore) {
         super();
-        this.dir = createArgs.directory;
     }
 
     override get reverseSortOrder(): boolean {
@@ -29,17 +16,14 @@ export class FileTestRunCreator extends BaseTestRunCreator {
     }
 
     async loadTestInfos(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
-        await mkdir(this.dir, { recursive: true });
-        const historyFile = getHistoryRunPath(this.dir);
-        await createFileIfMissing(historyFile, '{}');
-        const histories = await withLock(historyFile, async () => {
-            const histories = JSON.parse(await readFile(historyFile, 'utf-8')) as Record<string, TestHistoryItem>;
+        const histories = await this.store.withHistory(async (history) => {
+            const histories = await history.read();
             const missing = tests.filter((test) => !histories[test.testId]);
             if (missing.length === 0) return histories;
             for (const test of missing) {
                 histories[test.testId] = { ema: 0, created: Date.now(), history: [] };
             }
-            await writeFileAtomic(historyFile, JSON.stringify(histories, null, 2));
+            await history.write(histories);
             return histories;
         });
         return new Map(
@@ -51,9 +35,6 @@ export class FileTestRunCreator extends BaseTestRunCreator {
     }
 
     async saveRunData(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
-        await writeFileAtomic(getRunConfigPath(this.dir, runId), JSON.stringify(testRun, null, 2));
-        await writeFileAtomic(getRunIdFilePath(this.dir, runId), JSON.stringify(tests, null, 2));
-        await writeFileAtomic(getResultsRunPath(this.dir, runId), '[]');
-        await writeFileAtomic(getClaimedRunPath(this.dir, runId), '{}');
+        await this.store.createRun(runId, testRun, tests);
     }
 }

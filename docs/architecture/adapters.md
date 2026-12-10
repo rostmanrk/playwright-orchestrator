@@ -58,7 +58,9 @@ Code: [packages/file/src](../../packages/file/src). Meant for tests and small se
 | `{runId}.results.json` | Saved results                                                   |
 | `tests.history.json`   | EMA and history for every test, shared by all runs              |
 
-Details that matter when changing it ([file-utils.ts](../../packages/file/src/file-utils.ts), [file-shard-handler.ts](../../packages/file/src/file-shard-handler.ts)):
+Details that matter when changing it ([file-store.ts](../../packages/file/src/file-store.ts), [file-utils.ts](../../packages/file/src/file-utils.ts), [file-shard-handler.ts](../../packages/file/src/file-shard-handler.ts)):
+
+- **`FileStore`** is the only access to the files. `withRunFiles(runId, names, action)` takes the locks of `names` in the lock order below and gives the claimed file only when the queue lock is among them; `withHistory` takes the history lock alone and creates the file when missing; `createRun` writes a new run's files. A write is atomic and happens when it is called, so the caller keeps the write order. Do not nest two calls: that bypasses the lock order.
 
 - **Lock order** is queue file, then config file, then results file. Never take the queue lock while holding the config lock, or two shards can deadlock. The claimed file is guarded by the queue lock. `startShard` takes queue, config and results in that order. `claimNextTest` takes queue, then config for the counters. Saving a result takes the history, results and queue locks one at a time, never nested. `create` adds new tests to the history file under the history lock, which it holds alone; without it a `create` could write back a copy that misses a result saved meanwhile, and on Windows its rename fails while another process has the file open.
 - **`withLock`** retries every 50 to 100 ms for 200 retries, which spans about 20 seconds. That is longer than the 10 seconds after which `proper-lockfile` treats a lock as stale, so a lock left by a crashed process is eventually taken over. The library default backoff starts at 1 second and doubles, which made shards wait for seconds on locks held for milliseconds.

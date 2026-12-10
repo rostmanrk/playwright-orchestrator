@@ -1,37 +1,21 @@
 import { injectable, inject } from 'inversify';
-import type { ShardHandler, TestRun, TestRunContext } from '@playwright-orchestrator/core';
+import type { ShardHandler, TestRunContext } from '@playwright-orchestrator/core';
 import { getAliveUntil, getDeadShardIds, RunStatus, SYMBOLS, TestStatus } from '@playwright-orchestrator/core';
 import type { TestItem, TestRunConfig } from '@playwright-orchestrator/core';
-import type { CreateArgs } from './create-args.js';
-import { readFile } from 'node:fs/promises';
-import { readClaimedTests, withLock, writeFileAtomic } from './file-utils.js';
-import { FILE_CONFIG } from './symbols.js';
-import { getRunIdFilePath, getRunConfigPath, getResultsRunPath, getClaimedRunPath } from './file-paths.js';
-import { ResultTestItem } from './types.js';
+import { FileStore, type RunFiles } from './file-store.js';
+import { FILE_STORE } from './symbols.js';
 
 @injectable()
 export class FileShardHandler implements ShardHandler {
-    private readonly dir: string;
-
     constructor(
-        @inject(FILE_CONFIG) createArgs: CreateArgs,
+        @inject(FILE_STORE) private readonly store: FileStore,
         @inject(SYMBOLS.RunContext) private readonly runContext: TestRunContext,
-    ) {
-        this.dir = createArgs.directory;
-    }
+    ) {}
 
     async startShard(): Promise<TestRunConfig> {
-        const { runId } = this.runContext;
-        const file = getRunConfigPath(this.dir, runId);
-        const queueFile = getRunIdFilePath(this.dir, runId);
-        // Lock order: queue → config → results (docs/decisions/0009)
-        return withLock(queueFile, () => this.startShardLocked(file, queueFile));
-    }
-
-    private async startShardLocked(file: string, queueFile: string): Promise<TestRunConfig> {
-        const { shardId } = this.runContext;
-        return withLock(file, async () => {
-            const testRun = JSON.parse(await readFile(file, 'utf-8')) as TestRun;
+        const { runId, shardId } = this.runContext;
+        return this.store.withRunFiles(runId, ['queue', 'config', 'results'], async (files) => {
+            const testRun = await files.read('config');
             // Read before this shard's aliveUntil is refreshed below
             const deadShardIds = getDeadShardIds(testRun.shards, shardId);
             testRun.shards[shardId] ??= { shardId, started: Date.now() };
@@ -40,45 +24,40 @@ export class FileShardHandler implements ShardHandler {
                 testRun.status = testRun.status === RunStatus.Created ? RunStatus.Run : RunStatus.RepeatRun;
                 testRun.updated = Date.now();
                 if (testRun.status === RunStatus.RepeatRun) {
-                    const queue = await this.buildRepeatQueue(queueFile, deadShardIds);
+                    const queue = await this.buildRepeatQueue(files, deadShardIds);
                     testRun.config.remainingCount = queue.length;
                     testRun.config.remainingTime = queue.reduce((sum, t) => sum + t.ema, 0);
                 }
             }
-            await writeFileAtomic(file, JSON.stringify(testRun));
+            await files.write('config', testRun);
             return testRun.config;
         });
     }
 
-    /** Re-queues failed, never-claimed and abandoned tests. Caller holds the results lock. */
-    private async buildRepeatQueue(queueFile: string, deadShardIds: string[]): Promise<TestItem[]> {
-        const resultsFile = getResultsRunPath(this.dir, this.runContext.runId);
-        return withLock(resultsFile, async () => {
-            const results = JSON.parse(await readFile(resultsFile, 'utf-8')) as ResultTestItem[];
-            const failed: TestItem[] = results
-                .filter((r) => r.report.status === TestStatus.Failed)
-                .map(({ testId, order, timeout, ema, meta }) => ({ testId, order, timeout, ema, meta }));
-            const rest = results.filter((r) => r.report.status !== TestStatus.Failed);
-            // Keep tests the previous run never claimed, e.g. after it was interrupted
-            const unclaimed = JSON.parse(await readFile(queueFile, 'utf-8')) as TestItem[];
-            // A crash between claim and queue write can leave a test both claimed and queued/with a result
-            const handledIds = new Set([...unclaimed, ...results].map((test) => test.testId));
-            const abandoned = (await this.takeAbandonedTests(deadShardIds)).filter(
-                (test) => !handledIds.has(test.testId),
-            );
-            // Tests are popped from the end, so keep the queue sorted by descending order
-            const queue = [...unclaimed, ...failed, ...abandoned].sort((a, b) => b.order - a.order);
-            await writeFileAtomic(queueFile, JSON.stringify(queue, null, 2));
-            await writeFileAtomic(resultsFile, JSON.stringify(rest, null, 2));
-            return queue;
-        });
+    /** Re-queues failed, never-claimed and abandoned tests */
+    private async buildRepeatQueue(files: RunFiles<'queue' | 'results'>, deadShardIds: string[]): Promise<TestItem[]> {
+        const results = await files.read('results');
+        const failed: TestItem[] = results
+            .filter((r) => r.report.status === TestStatus.Failed)
+            .map(({ testId, order, timeout, ema, meta }) => ({ testId, order, timeout, ema, meta }));
+        const rest = results.filter((r) => r.report.status !== TestStatus.Failed);
+        // Keep tests the previous run never claimed, e.g. after it was interrupted
+        const unclaimed = await files.read('queue');
+        // A crash between claim and queue write can leave a test both claimed and queued/with a result
+        const handledIds = new Set([...unclaimed, ...results].map((test) => test.testId));
+        const abandoned = (await this.takeAbandonedTests(files, deadShardIds)).filter(
+            (test) => !handledIds.has(test.testId),
+        );
+        // Tests are popped from the end, so keep the queue sorted by descending order
+        const queue = [...unclaimed, ...failed, ...abandoned].sort((a, b) => b.order - a.order);
+        await files.write('queue', queue);
+        await files.write('results', rest);
+        return queue;
     }
 
     /** Removes and returns the tests that were claimed but never got a result because their shard died */
-    private async takeAbandonedTests(deadShardIds: string[]): Promise<TestItem[]> {
-        const { runId } = this.runContext;
-        const claimedFile = getClaimedRunPath(this.dir, runId);
-        const claimed = await readClaimedTests(claimedFile);
+    private async takeAbandonedTests(files: RunFiles<'queue'>, deadShardIds: string[]): Promise<TestItem[]> {
+        const claimed = await files.read('claimed');
         const dead = new Set(deadShardIds);
         const abandoned: TestItem[] = [];
         for (const [testId, test] of Object.entries(claimed)) {
@@ -86,75 +65,60 @@ export class FileShardHandler implements ShardHandler {
             abandoned.push(test);
             delete claimed[testId];
         }
-        await writeFileAtomic(claimedFile, JSON.stringify(claimed, null, 2));
+        await files.write('claimed', claimed);
         return abandoned;
     }
 
     async finishShard(): Promise<void> {
         const { runId, shardId } = this.runContext;
-        const file = getRunConfigPath(this.dir, runId);
-        await withLock(file, async () => {
-            const testRun = JSON.parse(await readFile(file, 'utf-8')) as TestRun;
+        await this.store.withRunFiles(runId, ['config'], async (files) => {
+            const testRun = await files.read('config');
             testRun.status = RunStatus.Finished;
             testRun.updated = Date.now();
             if (testRun.shards[shardId]) {
                 testRun.shards[shardId].finished ??= Date.now();
             }
-            await writeFileAtomic(file, JSON.stringify(testRun, null, 2));
+            await files.write('config', testRun);
         });
     }
 
     async claimNextTest(project?: string): Promise<TestItem | undefined> {
-        return this.popNextTest(this.runContext.runId, project);
-    }
-
-    async heartbeat(): Promise<void> {
-        const { runId, shardId, heartbeatTimeout } = this.runContext;
-        const file = getRunConfigPath(this.dir, runId);
-        await withLock(file, async () => {
-            const testRun = JSON.parse(await readFile(file, 'utf-8')) as TestRun;
-            const shard = testRun.shards[shardId];
-            if (!shard) return;
-            shard.aliveUntil = getAliveUntil(heartbeatTimeout);
-            await writeFileAtomic(file, JSON.stringify(testRun, null, 2));
-        });
-    }
-
-    private async popNextTest(runId: string, project?: string): Promise<TestItem | undefined> {
-        const file = getRunIdFilePath(this.dir, runId);
-        return withLock(file, async () => {
-            const tests = JSON.parse(await readFile(file, 'utf-8')) as TestItem[];
+        const { runId, shardId } = this.runContext;
+        return this.store.withRunFiles(runId, ['queue', 'config'], async (files) => {
+            const tests = await files.read('queue');
             const index = project ? tests.findLastIndex((t) => t.meta.projects.includes(project)) : tests.length - 1;
             if (index === -1) return undefined;
             const [test] = tests.splice(index, 1);
             // Recorded before the queue is written, so a crash in between can only leave a test in both
-            const claimedFile = getClaimedRunPath(this.dir, runId);
-            const claimed = await readClaimedTests(claimedFile);
-            claimed[test.testId] = { ...test, meta: { ...test.meta, shardId: this.runContext.shardId } };
-            await writeFileAtomic(claimedFile, JSON.stringify(claimed, null, 2));
-            await writeFileAtomic(file, JSON.stringify(tests, null, 2));
-            await this.decrementCounters(runId, test.ema);
+            const claimed = await files.read('claimed');
+            claimed[test.testId] = { ...test, meta: { ...test.meta, shardId } };
+            await files.write('claimed', claimed);
+            await files.write('queue', tests);
+            const testRun = await files.read('config');
+            testRun.config.remainingCount = (testRun.config.remainingCount ?? 1) - 1;
+            testRun.config.remainingTime = (testRun.config.remainingTime ?? 0) - test.ema;
+            await files.write('config', testRun);
             return test;
         });
     }
 
-    private async decrementCounters(runId: string, ema: number): Promise<void> {
-        const configFile = getRunConfigPath(this.dir, runId);
-        await withLock(configFile, async () => {
-            const testRun = JSON.parse(await readFile(configFile, 'utf-8')) as TestRun;
-            testRun.config.remainingCount = (testRun.config.remainingCount ?? 1) - 1;
-            testRun.config.remainingTime = (testRun.config.remainingTime ?? 0) - ema;
-            await writeFileAtomic(configFile, JSON.stringify(testRun, null, 2));
+    async heartbeat(): Promise<void> {
+        const { runId, shardId, heartbeatTimeout } = this.runContext;
+        await this.store.withRunFiles(runId, ['config'], async (files) => {
+            const testRun = await files.read('config');
+            const shard = testRun.shards[shardId];
+            if (!shard) return;
+            shard.aliveUntil = getAliveUntil(heartbeatTimeout);
+            await files.write('config', testRun);
         });
     }
 
     async getRemainingCounters(): Promise<{ remainingCount: number; remainingTime: number }> {
-        const configFile = getRunConfigPath(this.dir, this.runContext.runId);
-        return withLock(configFile, async () => {
-            const testRun = JSON.parse(await readFile(configFile, 'utf-8')) as TestRun;
+        return this.store.withRunFiles(this.runContext.runId, ['config'], async (files) => {
+            const { config } = await files.read('config');
             return {
-                remainingCount: Math.max(0, testRun.config.remainingCount ?? 0),
-                remainingTime: Math.max(0, testRun.config.remainingTime ?? 0),
+                remainingCount: Math.max(0, config.remainingCount ?? 0),
+                remainingTime: Math.max(0, config.remainingTime ?? 0),
             };
         });
     }

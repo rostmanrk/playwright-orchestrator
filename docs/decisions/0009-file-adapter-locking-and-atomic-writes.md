@@ -22,7 +22,7 @@ Problems found, each with its commit:
 
 ## Decision
 
-[file-utils.ts](../../packages/file/src/file-utils.ts) provides two primitives, and every access goes through them.
+[file-utils.ts](../../packages/file/src/file-utils.ts) provides two primitives. Every access goes through [FileStore](../../packages/file/src/file-store.ts), which uses them: `withRunFiles` takes the locks of the run files it is given in the order below, whatever order they are listed in, and gives the claimed file only with the queue lock; `withHistory` takes the history lock alone; `createRun` writes a new run's files. Each write is atomic and happens when it is called, so the caller decides the write order.
 
 `withLock` uses `proper-lockfile`, which marks a lock stale after 10 s (its default). Retries are 200 attempts, 50 to 100 ms apart. The code comment says the retries span at least 20 s, longer than the stale time, so a waiting shard outlasts a lock left by a crashed process and takes it over. (By arithmetic, 200 attempts at 50 to 100 ms is 10 to 20 s, so the comment's figure is the upper end.) A live holder releases within milliseconds, so waits are short.
 
@@ -42,6 +42,6 @@ The repeat run rebuild ([file-shard-handler.ts](../../packages/file/src/file-sha
 
 - Shards coordinate only through the files in one directory, so they must share it.
 - Every state change reads and rewrites the whole JSON file, so the cost of a claim grows with the size of the queue.
-- A new write path must use `writeFileAtomic`, and a new lock must respect the order above, or a deadlock between shards becomes possible.
+- A new access must go through `FileStore`, which writes atomically and takes locks in the order above. Nesting two `FileStore` calls bypasses that order and can deadlock shards.
 - A claim that has a result is harmless, so crash recovery needs no cleanup pass.
-- Tests: [file-shard-handler.test.ts](../../tests/unit/file-shard-handler.test.ts). See [adapters.md](../architecture/adapters.md).
+- Tests: [file-store.test.ts](../../tests/unit/file-store.test.ts), [file-shard-handler.test.ts](../../tests/unit/file-shard-handler.test.ts). See [adapters.md](../architecture/adapters.md).

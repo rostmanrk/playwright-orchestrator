@@ -6,10 +6,12 @@ import { FileAdapter } from './file-adapter.js';
 import { FileShardHandler } from './file-shard-handler.js';
 import { FileInitializer } from './file-initializer.js';
 import { FileTestRunCreator } from './file-test-run-creator.js';
-import { FILE_CONFIG } from './symbols.js';
+import { FileStore } from './file-store.js';
+import { FILE_CONFIG, FILE_STORE } from './symbols.js';
 
 export function register(container: Container, options: CreateArgs): void {
     container.bind(FILE_CONFIG).toConstantValue(options);
+    container.bind(FILE_STORE).to(FileStore).inSingletonScope();
     container.bind(SYMBOLS.Adapter).to(FileAdapter).inSingletonScope();
     container.bind(SYMBOLS.ShardHandler).to(FileShardHandler).inSingletonScope();
     container.bind(SYMBOLS.Initializer).to(FileInitializer).inSingletonScope();
