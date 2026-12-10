@@ -16,6 +16,8 @@ import { TestStatus } from '../../packages/core/src/types/test-info.js';
 import { cliVersion } from '../../packages/core/src/commands/version.js';
 import { makeConfig, makeTestItem } from '../utils/factories.js';
 
+vi.mock('../../packages/core/src/helpers/register-on-exit.js', () => ({ registerOnExit: vi.fn() }));
+
 type Interrupt = (signal: NodeJS.Signals) => void;
 
 interface RunnerOptions {
@@ -65,9 +67,10 @@ function makeRunner(options: RunnerOptions = {}) {
             steps.push('heartbeat');
             return Promise.resolve();
         }),
-        finishShard: vi.fn(() => {
+        // Takes a few ms, so a heartbeat that is still running beats while the shard finishes
+        finishShard: vi.fn(async () => {
             steps.push('finishShard');
-            return Promise.resolve();
+            await new Promise((resolve) => setTimeout(resolve, 10));
         }),
     } as unknown as ShardHandler;
     const shardEnvironment = {
