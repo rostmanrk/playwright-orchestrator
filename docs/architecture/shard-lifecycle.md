@@ -77,7 +77,8 @@ while true:
 The shard is finished and teardown runs even when setup fails part way:
 
 - `runTests` calls `finishShard` in a `finally`, after the heartbeat is stopped and the summary is printed.
-- `setupAndRunTests` calls `runTeardown` in a `finally`, so a failure in global setup or a setup project still undoes what was done.
+- [ShardEnvironment](../../packages/core/src/runner/shard-environment.ts) runs the batch loop inside the shard environment and tears down whatever it started, in reverse: global teardown (also after global setup failed part way), the temporary config, web servers, browsers. When a browser fails to launch, the error is thrown without waiting for the web servers to start, and they are stopped.
+- Every teardown step runs even when another fails. A setup or batch-loop error is thrown and teardown errors are only reported; otherwise the first teardown error is thrown.
 
 A version mismatch between the CLI and the run returns before the heartbeat starts and before `finishShard`. See [ADR 0013](../decisions/0013-runs-resumable-only-by-same-version.md).
 

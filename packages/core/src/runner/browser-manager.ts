@@ -1,4 +1,4 @@
-import { inject, injectable, preDestroy } from 'inversify';
+import { inject, injectable } from 'inversify';
 import playwright, { BrowserServer } from 'playwright';
 import { Project } from '../types/test-info.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
@@ -20,11 +20,12 @@ export class BrowserManager {
     }
 
     public async runBrowsers(config: TestRunConfig): Promise<Record<string, string>> {
-        await Promise.all(config.projects.map((p) => this.setupBrowser(p)));
+        const launches = await Promise.allSettled(config.projects.map((p) => this.setupBrowser(p)));
+        const failed = launches.find((launch) => launch.status === 'rejected');
+        if (failed) throw failed.reason;
         return this.getBrowserLinks();
     }
 
-    @preDestroy()
     public async closeBrowsers(): Promise<void> {
         await Promise.all(Array.from(this.browsers.keys()).map((projectName) => this.teardownBrowser(projectName)));
     }
