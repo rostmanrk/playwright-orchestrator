@@ -79,7 +79,7 @@ function makeRunner(options: RunnerOptions = {}) {
             try {
                 options.duringSetup?.(interrupt);
                 if (options.setupError) throw options.setupError;
-                await body({ config: runConfig, browsers: {} });
+                await body({ config: runConfig, playwright: playwrightCli });
             } finally {
                 steps.push('stopEnvironment');
             }

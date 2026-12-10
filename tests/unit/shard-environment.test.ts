@@ -7,10 +7,27 @@ import { TestExecutionReporter } from '../../packages/core/src/runner/test-execu
 import type { BrowserManager } from '../../packages/core/src/runner/browser-manager.js';
 import type { WebServerManager } from '../../packages/core/src/runner/web-server-manager.js';
 import type { GlobalSetupManager } from '../../packages/core/src/runner/global-setup-manager.js';
-import type { PlaywrightConfigLoader } from '../../packages/core/src/helpers/playwright-config.js';
+import { loadPlaywrightConfig, type PlaywrightConfig } from '../../packages/core/src/helpers/playwright-config.js';
+import type { PlaywrightCli } from '../../packages/core/src/helpers/playwright-cli.js';
 import { makeConfig } from '../utils/factories.js';
 
 vi.mock('../../packages/core/src/helpers/register-on-exit.js', () => ({ registerOnExit: vi.fn() }));
+vi.mock('../../packages/core/src/helpers/playwright-config.js', () => ({ loadPlaywrightConfig: vi.fn() }));
+
+const playwrightConfig: PlaywrightConfig = {
+    config: {},
+    configDir: '',
+    globalSetups: [],
+    globalTeardowns: [],
+    webServers: [],
+};
+
+interface PlaywrightRun {
+    args: string[];
+    onLine?: (line: string, isError: boolean) => void;
+    env?: NodeJS.ProcessEnv;
+    signal?: AbortSignal;
+}
 
 type Step =
     | 'loadConfig'
@@ -36,7 +53,7 @@ function makeEnvironment(failing: Partial<Record<Step, Error>> = {}, pending: St
             const error = failing[name];
             return error ? Promise.reject(error) : Promise.resolve(value as T);
         };
-    const configLoader = { loadPlaywrightConfig: vi.fn(step('loadConfig')) } as unknown as PlaywrightConfigLoader;
+    vi.mocked(loadPlaywrightConfig).mockImplementation(step('loadConfig', playwrightConfig));
     const browserManager = {
         runBrowsers: vi.fn(step('runBrowsers', { chrome: 'ws://browser' })),
         closeBrowsers: vi.fn(step('closeBrowsers')),
@@ -50,16 +67,24 @@ function makeEnvironment(failing: Partial<Record<Step, Error>> = {}, pending: St
         runTeardownProjects: vi.fn(step('runTeardownProjects')),
         runGlobalTeardown: vi.fn(step('runGlobalTeardown')),
     } as unknown as GlobalSetupManager;
+    const playwrightRuns: PlaywrightRun[] = [];
+    const playwrightCli: PlaywrightCli = {
+        supportsTestList: false,
+        run: (args, onLine, env, signal) => {
+            playwrightRuns.push({ args, onLine, env, signal });
+            return Promise.resolve(0);
+        },
+    };
     const reporter = new TestExecutionReporter();
     const errors = vi.spyOn(reporter, 'error').mockImplementation(() => {});
     const shardEnvironment = new ShardEnvironment(
         reporter,
-        configLoader,
         browserManager,
         webServerManager,
         globalSetupManager,
+        playwrightCli,
     );
-    return { shardEnvironment, steps, browserManager, globalSetupManager, errors };
+    return { shardEnvironment, steps, browserManager, webServerManager, globalSetupManager, errors, playwrightRuns };
 }
 
 const tempFolders: string[] = [];
@@ -77,11 +102,16 @@ function makeConfigFile() {
     return path.join(folder, 'playwright.config.ts');
 }
 
+/** A run config whose config file is in a new temporary folder */
+function makeShardConfig() {
+    return makeConfig({ configFile: makeConfigFile() });
+}
+
 describe('ShardEnvironment', () => {
     it('starts every part before the body and stops them after it, in reverse', async () => {
         const { shardEnvironment, steps } = makeEnvironment();
 
-        await shardEnvironment.run(makeConfig(), () => {
+        await shardEnvironment.run(makeShardConfig(), () => {
             steps.push('body');
             return Promise.resolve();
         });
@@ -99,44 +129,76 @@ describe('ShardEnvironment', () => {
         ]);
     });
 
-    it('gives the body a temporary config next to the original and the browsers, and removes the config after', async () => {
-        const { shardEnvironment, globalSetupManager } = makeEnvironment();
+    it('gives the body a Playwright that runs with a temporary config next to the original, removed after', async () => {
+        const { shardEnvironment, playwrightRuns } = makeEnvironment();
         const configFile = makeConfigFile();
         const config = makeConfig({ configFile });
+        const onLine = vi.fn();
+        const env = { ORCHESTRATOR_TEST_VARIABLE: 'kept' };
+        const signal = new AbortController().signal;
         let environment: Environment | undefined;
+        let tempConfigFile = '';
         let tempConfig = '';
 
-        await shardEnvironment.run(config, (given) => {
+        await shardEnvironment.run(config, async (given) => {
             environment = given;
-            tempConfig = readFileSync(given.config.configFile!, 'utf-8');
-            return Promise.resolve();
+            await given.playwright.run(['--project', 'chrome'], onLine, env, signal);
+            tempConfigFile = playwrightRuns[0].args.at(-1)!;
+            tempConfig = readFileSync(tempConfigFile, 'utf-8');
         });
 
-        expect(environment!.browsers).toEqual({ chrome: 'ws://browser' });
-        expect(path.dirname(environment!.config.configFile!)).toBe(path.dirname(configFile));
+        expect(environment!.config).toBe(config);
+        expect(environment!.playwright.supportsTestList).toBe(false);
+        expect(playwrightRuns).toEqual([
+            { args: ['--project', 'chrome', '--config', tempConfigFile], onLine, env, signal },
+        ]);
+        expect(path.dirname(tempConfigFile)).toBe(path.dirname(configFile));
         expect(tempConfig).toContain(`import config from '${configFile.replace(/\\/g, '/')}';`);
-        expect(existsSync(environment!.config.configFile!)).toBe(false);
-        expect(config.configFile).toBe(configFile);
-        expect(globalSetupManager.runSetup).toHaveBeenCalledWith(environment!.config, environment!.browsers);
+        expect(existsSync(tempConfigFile)).toBe(false);
     });
 
-    it('writes no config when the run has no config file', async () => {
-        const { shardEnvironment } = makeEnvironment();
+    it('points projects at the browser servers in the temporary config', async () => {
+        const { shardEnvironment, playwrightRuns } = makeEnvironment();
+        let tempConfig = '';
+
+        await shardEnvironment.run(makeShardConfig(), async ({ playwright }) => {
+            await playwright.run([]);
+            tempConfig = readFileSync(playwrightRuns[0].args.at(-1)!, 'utf-8');
+        });
+
+        expect(tempConfig).toContain('const browsers: Record<string, string> = {"chrome":"ws://browser"};');
+    });
+
+    it('passes the loaded Playwright config to the web servers and global setup and teardown', async () => {
+        const { shardEnvironment, webServerManager, globalSetupManager } = makeEnvironment();
         let environment: Environment | undefined;
 
-        await shardEnvironment.run(makeConfig(), (given) => {
+        await shardEnvironment.run(makeShardConfig(), (given) => {
             environment = given;
             return Promise.resolve();
         });
 
-        expect(environment!.config.configFile).toBeUndefined();
+        expect(webServerManager.startServers).toHaveBeenCalledWith(playwrightConfig);
+        expect(globalSetupManager.runSetup).toHaveBeenCalledWith(environment, playwrightConfig);
+        expect(globalSetupManager.runTeardownProjects).toHaveBeenCalledWith(environment);
+        expect(globalSetupManager.runGlobalTeardown).toHaveBeenCalledWith(playwrightConfig);
+    });
+
+    it('starts nothing when the run has no config file', async () => {
+        const { shardEnvironment, steps } = makeEnvironment();
+
+        await expect(shardEnvironment.run(makeConfig(), () => Promise.resolve())).rejects.toThrow(
+            'No config file provided',
+        );
+
+        expect(steps).toEqual([]);
     });
 
     it('tears everything down and rethrows when the body fails', async () => {
         const { shardEnvironment, steps } = makeEnvironment();
         const error = new Error('batch loop failed');
 
-        await expect(shardEnvironment.run(makeConfig(), () => Promise.reject(error))).rejects.toBe(error);
+        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.reject(error))).rejects.toBe(error);
 
         expect(steps.slice(-4)).toEqual(['runTeardownProjects', 'runGlobalTeardown', 'stopServers', 'closeBrowsers']);
     });
@@ -146,7 +208,7 @@ describe('ShardEnvironment', () => {
         const { shardEnvironment, steps } = makeEnvironment({ runSetup: error });
         const body = vi.fn(() => Promise.resolve());
 
-        await expect(shardEnvironment.run(makeConfig(), body)).rejects.toBe(error);
+        await expect(shardEnvironment.run(makeShardConfig(), body)).rejects.toBe(error);
 
         expect(body).not.toHaveBeenCalled();
         expect(steps.slice(-4)).toEqual(['runTeardownProjects', 'runGlobalTeardown', 'stopServers', 'closeBrowsers']);
@@ -156,7 +218,7 @@ describe('ShardEnvironment', () => {
         const error = new Error('browser failed');
         const { shardEnvironment, steps } = makeEnvironment({ runBrowsers: error });
 
-        await expect(shardEnvironment.run(makeConfig(), () => Promise.resolve())).rejects.toBe(error);
+        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(error);
 
         expect(steps).toEqual(['loadConfig', 'runBrowsers', 'startServers', 'stopServers', 'closeBrowsers']);
     });
@@ -165,7 +227,7 @@ describe('ShardEnvironment', () => {
         const error = new Error('bad config');
         const { shardEnvironment, steps } = makeEnvironment({ loadConfig: error });
 
-        await expect(shardEnvironment.run(makeConfig(), () => Promise.resolve())).rejects.toBe(error);
+        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(error);
 
         expect(steps).toEqual(['loadConfig']);
     });
@@ -177,7 +239,7 @@ describe('ShardEnvironment', () => {
             stopServers: new Error('server would not stop'),
         });
 
-        await expect(shardEnvironment.run(makeConfig(), () => Promise.resolve())).rejects.toBe(teardownError);
+        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(teardownError);
 
         expect(steps.slice(-4)).toEqual(['runTeardownProjects', 'runGlobalTeardown', 'stopServers', 'closeBrowsers']);
         expect(errors).toHaveBeenCalledExactlyOnceWith('Teardown failed: server would not stop');
@@ -187,7 +249,7 @@ describe('ShardEnvironment', () => {
         const error = new Error('batch loop failed');
         const { shardEnvironment, errors } = makeEnvironment({ closeBrowsers: new Error('browser would not close') });
 
-        await expect(shardEnvironment.run(makeConfig(), () => Promise.reject(error))).rejects.toBe(error);
+        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.reject(error))).rejects.toBe(error);
 
         expect(errors).toHaveBeenCalledExactlyOnceWith('Teardown failed: browser would not close');
     });
@@ -196,7 +258,7 @@ describe('ShardEnvironment', () => {
         const error = new Error('browser failed');
         const { shardEnvironment, steps } = makeEnvironment({ runBrowsers: error }, ['startServers']);
 
-        await expect(shardEnvironment.run(makeConfig(), () => Promise.resolve())).rejects.toBe(error);
+        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(error);
 
         expect(steps).toEqual(['loadConfig', 'runBrowsers', 'startServers', 'stopServers', 'closeBrowsers']);
     });
@@ -216,7 +278,7 @@ describe('ShardEnvironment', () => {
             return Promise.resolve();
         });
 
-        await expect(shardEnvironment.run(makeConfig(), () => Promise.resolve())).rejects.toBe(error);
+        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(error);
 
         expect(steps.at(-1)).toBe('closeBrowsers');
     });
@@ -225,7 +287,7 @@ describe('ShardEnvironment', () => {
         const error = new Error('teardown project failed');
         const { shardEnvironment, steps } = makeEnvironment({ runTeardownProjects: error });
 
-        await expect(shardEnvironment.run(makeConfig(), () => Promise.resolve())).rejects.toBe(error);
+        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(error);
 
         expect(steps).toContain('runGlobalTeardown');
     });

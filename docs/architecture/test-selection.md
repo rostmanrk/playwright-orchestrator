@@ -29,9 +29,8 @@ IDs must be unique within a run. `create` fails with an error naming both tests 
 3. `--workers 1`. Parallelism comes from the batch loop, not from Playwright.
 4. `--reporter blob,@playwright-orchestrator/core/test-result-reporter`.
 5. One `--project` for each distinct project in the batch.
-6. `--config` with the temporary config, when the run has a config file.
 
-The process is started by `PlaywrightCli` in [playwright-cli.ts](../../packages/core/src/helpers/playwright-cli.ts), which runs Playwright's own `cli.js` with `process.execPath`.
+The batch runs Playwright through the `PlaywrightCli` the shard environment gives it ([shard-environment.ts](../../packages/core/src/runner/shard-environment.ts)), which appends `--config` with the temporary config. The process is started by `PlaywrightCli` in [playwright-cli.ts](../../packages/core/src/helpers/playwright-cli.ts), which runs Playwright's own `cli.js` with `process.execPath`.
 
 ## `--test-list` (Playwright 1.56 and later)
 

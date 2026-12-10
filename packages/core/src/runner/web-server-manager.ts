@@ -1,20 +1,16 @@
 import { inject, injectable } from 'inversify';
 import { SYMBOLS } from '../symbols.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
-import { loadPlaywrightModule, PlaywrightConfigLoader } from '../helpers/playwright-config.js';
+import { loadPlaywrightModule, type PlaywrightConfig } from '../helpers/playwright-config.js';
 
 @injectable()
 export class WebServerManager {
     private plugins: any[] = [];
 
-    constructor(
-        @inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter,
-        @inject(SYMBOLS.PlaywrightConfigLoader) private readonly configLoader: PlaywrightConfigLoader,
-    ) {}
+    constructor(@inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter) {}
 
-    async startServers(): Promise<void> {
-        const playwrightConfig = this.configLoader.getConfig();
-        if (!playwrightConfig?.webServers?.length) return;
+    async startServers(playwrightConfig: PlaywrightConfig): Promise<void> {
+        if (!playwrightConfig.webServers?.length) return;
 
         const { webServer } = loadPlaywrightModule('playwright/lib/plugins');
 

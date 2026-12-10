@@ -1,31 +1,25 @@
 import { inject, injectable } from 'inversify';
-import type { TestRunConfig } from '../types/adapters.js';
 import type { Project } from '../types/test-info.js';
 import { SYMBOLS } from '../symbols.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
-import { loadGlobalHookFn, PlaywrightConfigLoader, type PlaywrightConfig } from '../helpers/playwright-config.js';
-import type { PlaywrightCli } from '../helpers/playwright-cli.js';
+import { loadGlobalHookFn, type PlaywrightConfig } from '../helpers/playwright-config.js';
+import type { Environment } from './shard-environment.js';
 
 @injectable()
 export class GlobalSetupManager {
     private loadGlobalHook: any;
     private globalSetupTeardowns: Array<() => Promise<void> | void> = [];
 
-    constructor(
-        @inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter,
-        @inject(SYMBOLS.PlaywrightConfigLoader) private readonly configLoader: PlaywrightConfigLoader,
-        @inject(SYMBOLS.PlaywrightCli) private readonly playwrightCli: PlaywrightCli,
-    ) {}
+    constructor(@inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter) {}
 
-    async runSetup(config: TestRunConfig, browsers: Record<string, string>): Promise<void> {
+    async runSetup(environment: Environment, playwrightConfig: PlaywrightConfig): Promise<void> {
         this.loadGlobalHook = loadGlobalHookFn();
-        await this.runGlobalSetup();
-        await this.runSetupProjects(config, browsers);
+        await this.runGlobalSetup(playwrightConfig);
+        await this.runSetupProjects(environment);
     }
 
-    private async runGlobalSetup(): Promise<void> {
-        const playwrightConfig = this.configLoader.getConfig();
-        if (!playwrightConfig?.globalSetups?.length) return;
+    private async runGlobalSetup(playwrightConfig: PlaywrightConfig): Promise<void> {
+        if (!playwrightConfig.globalSetups?.length) return;
 
         const promise = this.executeSetups(playwrightConfig);
         this.reporter.addLoading(`[ Running global setup ]`, promise);
@@ -42,43 +36,31 @@ export class GlobalSetupManager {
         }
     }
 
-    private async runSetupProjects(config: TestRunConfig, browsers: Record<string, string>): Promise<void> {
-        const setupOrder = this.topologicalSort(config.projects);
+    private async runSetupProjects(environment: Environment): Promise<void> {
+        const setupOrder = this.topologicalSort(environment.config.projects);
         if (setupOrder.length === 0) return;
 
         for (const projectName of setupOrder) {
-            const promise = this.runDependencyProject(projectName, config, browsers);
+            const promise = this.runDependencyProject(projectName, environment);
             this.reporter.addLoading(`[ Running dependency project "${projectName}" ]`, promise);
             await promise;
         }
     }
 
-    async runTeardownProjects(config: TestRunConfig, browsers: Record<string, string>): Promise<void> {
-        const projects = this.collectTeardownProjects(config.projects);
+    async runTeardownProjects(environment: Environment): Promise<void> {
+        const projects = this.collectTeardownProjects(environment.config.projects);
         if (!projects || projects.length === 0) return;
 
         for (const projectName of projects.reverse()) {
-            const promise = this.runDependencyProject(projectName, config, browsers);
+            const promise = this.runDependencyProject(projectName, environment);
             this.reporter.addLoading(`[ Running teardown project "${projectName}" ]`, promise);
             await promise;
         }
     }
 
-    private async runDependencyProject(
-        projectName: string,
-        config: TestRunConfig,
-        browsers: Record<string, string>,
-    ): Promise<void> {
+    private async runDependencyProject(projectName: string, { config, playwright }: Environment): Promise<void> {
         const args = ['--project', projectName, '--reporter', 'list', ...this.cleanArgs(config.args)];
-        if (config.configFile) {
-            args.push('--config', config.configFile);
-        }
-        const code = await this.playwrightCli.run(args, undefined, {
-            ...process.env,
-            ...(config.configFile && {
-                PLAYWRIGHT_ORCHESTRATOR_BROWSERS: JSON.stringify(browsers),
-            }),
-        });
+        const code = await playwright.run(args);
         if (code !== 0) throw new Error(`Project "${projectName}" failed with exit code ${code}`);
     }
 
@@ -153,9 +135,8 @@ export class GlobalSetupManager {
         return result;
     }
 
-    async runGlobalTeardown(): Promise<void> {
-        const playwrightConfig = this.configLoader.getConfig();
-        if (!playwrightConfig?.globalTeardowns?.length && !this.globalSetupTeardowns.length) return;
+    async runGlobalTeardown(playwrightConfig: PlaywrightConfig): Promise<void> {
+        if (!playwrightConfig.globalTeardowns?.length && !this.globalSetupTeardowns.length) return;
         const promise = this.executeTeardowns(playwrightConfig);
         this.reporter.addLoading(`[ Running global teardown ]`, promise);
         await promise;
