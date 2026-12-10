@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { FileStore, type RunFiles } from '../../packages/file/src/file-store.js';
+import { FileStore, type LockedRunFile } from '../../packages/file/src/file-store.js';
 import { withLock } from '../../packages/file/src/file-utils.js';
 import {
     getClaimedRunPath,
@@ -91,13 +91,21 @@ describe('FileStore', () => {
         expect(claimed).toEqual({});
     });
 
-    it('reaches the claimed file only with the queue lock', () => {
-        // Checked by the type checker: the claimed file is guarded by the queue lock
-        const readClaimedWithoutQueueLock = (files: RunFiles<'config' | 'results'>) =>
-            // @ts-expect-error 'claimed' needs 'queue' in the locked files
-            files.read('claimed');
+    it('reaches the claimed file only with the queue lock', async () => {
+        const store = new FileStore({ directory: dir });
+        await store.createRun(RUN_ID, testRun, queue);
+        const widenedNames: LockedRunFile[] = ['config', 'results'];
 
-        expect(readClaimedWithoutQueueLock).toBeTypeOf('function');
+        await expect(
+            // @ts-expect-error 'claimed' needs 'queue' in the locked files
+            store.withRunFiles(RUN_ID, ['config', 'results'], (files) => files.read('claimed')),
+        ).rejects.toThrow('The claimed file needs the queue lock');
+        await expect(
+            store.withRunFiles(RUN_ID, widenedNames, (files) =>
+                files.write('claimed', { [queue[0].testId]: queue[0] }),
+            ),
+        ).rejects.toThrow('The claimed file needs the queue lock');
+        expect(await readJson(getClaimedRunPath(dir, RUN_ID))).toEqual({});
     });
 
     it('writes a file before the action goes on', async () => {

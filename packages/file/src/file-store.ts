@@ -66,11 +66,15 @@ export class FileStore {
         names: Locked[],
         action: (files: RunFiles<Locked>) => Promise<T>,
     ): Promise<T> {
-        const files: RunFiles<Locked> = {
-            read: (name) => this.readRunFile(runId, name),
-            write: (name, contents) => this.writeRunFile(runId, name, contents),
-        };
         const locks = LOCK_ORDER.filter((name) => (names as LockedRunFile[]).includes(name));
+        const accessing = <R>(name: keyof RunFileContents, access: () => Promise<R>): Promise<R> =>
+            name === 'claimed' && !locks.includes('queue')
+                ? Promise.reject(new Error('The claimed file needs the queue lock'))
+                : access();
+        const files: RunFiles<Locked> = {
+            read: (name) => accessing(name, () => this.readRunFile(runId, name)),
+            write: (name, contents) => accessing(name, () => this.writeRunFile(runId, name, contents)),
+        };
         const lockFrom = (index: number): Promise<T> =>
             index === locks.length
                 ? action(files)

@@ -1,5 +1,5 @@
 ---
-description: "The file adapter locks the queue file, then the config file, and writes every file atomically."
+description: 'The file adapter goes through FileStore, which locks the queue, config and results files in that order and writes every file atomically.'
 ---
 
 # 0009. File adapter locking and atomic writes
@@ -28,15 +28,15 @@ Problems found, each with its commit:
 
 `writeFileAtomic` writes a temporary file in the same directory (`<file>.<pid>.<uuid>.tmp`), calls `fsync` on it, renames it over the target, then calls `fsync` on the directory so the rename itself survives a crash. The directory sync is skipped on Windows, which cannot open a directory. Readers see the old or the new file, never a part.
 
-Lock order. Locks are taken in the order queue file, config file, results file. The queue lock is never taken while holding the config lock. `startShard` takes the queue lock first and `popNextTest` takes it before it decrements the counters under the config lock. `saveTestResult` releases the results lock before it takes the queue lock to remove the claim.
+Lock order. Locks are taken in the order queue file, config file, results file. The queue lock is never taken while holding the config or results lock. `startShard` holds the queue, config and results locks, and `claimNextTest` holds the queue and config locks. `recordTestResult` takes the history, results and queue locks one at a time, never nested, and removes the claim under the queue lock after it saves the result.
 
 Claims ([0006](0006-claims-and-heartbeat-dead-shard-detection.md)):
 
-- `popNextTest` writes the claim to the claimed file before it writes the queue, and `saveTestResult` removes the claim after it saves the result. A crash can therefore leave a test in two places (queued and claimed, or with a result and claimed), but never in none.
+- `claimNextTest` writes the claim to the claimed file before it writes the queue, and `recordTestResult` removes the claim after it saves the result. A crash can therefore leave a test in two places (queued and claimed, or with a result and claimed), but never in none.
 - The repeat-run rebuild skips an abandoned claim when the test is already queued or has a result.
 - A run created before claims were recorded has no claimed file, and reading it gives no claims instead of an `ENOENT` error.
 
-The repeat run rebuild ([file-shard-handler.ts](../../packages/file/src/file-shard-handler.ts)) runs under the results lock. It queues the unclaimed, the failed and the abandoned tests, removes the failed results, and sorts the queue in descending order of `order`, because tests are popped from the end of the array.
+The repeat run rebuild ([file-shard-handler.ts](../../packages/file/src/file-shard-handler.ts)) runs holding the queue, config and results locks. It queues the unclaimed, the failed and the abandoned tests, removes the failed results, and sorts the queue in descending order of `order`, because tests are popped from the end of the array.
 
 ## Consequences
 
