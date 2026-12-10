@@ -3,17 +3,14 @@ import { BaseTestRunCreator, Grouping, RunStatus } from '@playwright-orchestrato
 import type { TestItem, TestRun, TestSortItem } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
 import { RedisConnection } from './redis-connection.js';
+import { redisKeys, type RedisKeys } from './redis-keys.js';
 import { SetOptions } from 'redis';
 import { REDIS_CONFIG, REDIS_CONNECTION } from './symbols.js';
-
-const TEST_INFO = 'TI';
-const TESTS = 'T';
-const TEST_RUN = 'TR';
 
 @injectable()
 @injectFromBase({ extendProperties: true, extendConstructorArguments: false })
 export class RedisTestRunCreator extends BaseTestRunCreator {
-    private readonly _namePrefix: string;
+    private readonly keys: RedisKeys;
     private readonly ttl: number;
     private readonly connection: RedisConnection;
 
@@ -22,7 +19,7 @@ export class RedisTestRunCreator extends BaseTestRunCreator {
         @inject(REDIS_CONNECTION) connection: RedisConnection,
     ) {
         super();
-        this._namePrefix = namePrefix;
+        this.keys = redisKeys(namePrefix);
         this.ttl = ttl * 24 * 60 * 60;
         this.connection = connection;
     }
@@ -31,17 +28,15 @@ export class RedisTestRunCreator extends BaseTestRunCreator {
         const client = await this.connection.getClient();
         const created = new Date().getTime();
         const ops = client.multi();
-        const baseTestInfoKey = `${this._namePrefix}:${TEST_INFO}`;
         const setOptions: SetOptions = { NX: true, EX: this.ttl };
-        for (const test of tests) {
-            const emaKey = `${baseTestInfoKey}:${test.testId}:ema`;
-            const createdKey = `${baseTestInfoKey}:${test.testId}:created`;
-            ops.set(emaKey, 0, setOptions).set(createdKey, created, setOptions);
+        const testInfoKeys = tests.map((test) => this.keys.testInfo(test.testId));
+        for (const keys of testInfoKeys) {
+            ops.set(keys.ema, 0, setOptions).set(keys.created, created, setOptions);
         }
         await ops.exec();
 
-        const emaKeys = tests.map((test) => `${baseTestInfoKey}:${test.testId}:ema`);
-        const failsKeys = tests.map((test) => `${baseTestInfoKey}:${test.testId}:fails`);
+        const emaKeys = testInfoKeys.map((keys) => keys.ema);
+        const failsKeys = testInfoKeys.map((keys) => keys.fails);
         const [emaValues, failsValues] = await Promise.all([client.mGet(emaKeys), client.mGet(failsKeys)]);
 
         const testInfo = new Map<string, TestSortItem>();
@@ -56,21 +51,21 @@ export class RedisTestRunCreator extends BaseTestRunCreator {
 
     async saveRunData(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
         const client = await this.connection.getClient();
-        const baseTestRunKey = `${this._namePrefix}:${TEST_RUN}:${runId}`;
+        const keys = this.keys.run(runId);
         const setOptions: SetOptions = { EX: this.ttl };
         const { remainingCount = 0, remainingTime = 0 } = testRun.config;
         const config = { ...testRun.config, remainingCount: 0, remainingTime: 0 };
         const pipeline = client
             .multi()
-            .set(`${baseTestRunKey}:config`, JSON.stringify(config), setOptions)
-            .set(`${baseTestRunKey}:status`, RunStatus.Created, setOptions)
-            .set(`${baseTestRunKey}:updated`, testRun.updated, setOptions)
-            .set(`${baseTestRunKey}:remainingCount`, remainingCount, setOptions)
-            .set(`${baseTestRunKey}:remainingTime`, remainingTime, setOptions);
+            .set(keys.config, JSON.stringify(config), setOptions)
+            .set(keys.status, RunStatus.Created, setOptions)
+            .set(keys.updated, testRun.updated, setOptions)
+            .set(keys.remainingCount, remainingCount, setOptions)
+            .set(keys.remainingTime, remainingTime, setOptions);
         const groupByProject = testRun.config.options.grouping === Grouping.Project;
         for (const test of tests) {
-            const key = `${this._namePrefix}:${TESTS}:${runId}:queue${groupByProject && test.meta.projects.length === 1 ? `:${test.meta.projects[0]}` : ''}`;
-            pipeline.rPush(key, JSON.stringify(test));
+            const project = groupByProject && test.meta.projects.length === 1 ? test.meta.projects[0] : undefined;
+            pipeline.rPush(keys.queue(project), JSON.stringify(test));
         }
         await pipeline.exec();
     }
