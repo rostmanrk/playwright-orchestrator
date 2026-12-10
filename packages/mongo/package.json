@@ -1,6 +1,6 @@
 {
     "name": "@playwright-orchestrator/mongo",
-    "version": "1.9.0",
+    "version": "1.9.1",
     "keywords": [],
     "author": "Rostyslav Kudrevatykh",
     "license": "Apache-2.0",
