@@ -71,7 +71,7 @@ Details that matter when changing it ([file-store.ts](../../packages/file/src/fi
 
 ## redis
 
-Code: [packages/redis/src](../../packages/redis/src). Keys are `{prefix}:{TR|T|TI}:...`: `TR` for run data (`config`, `status`, `updated`, `shards`, `heartbeats`, `remainingCount`, `remainingTime`, `reports`), `T` for the queue (`queue`, or `queue:{project}` with project grouping, plus `failed`, `claimed` and `claimed:shard`) and `TI` for the history of a test.
+Code: [packages/redis/src](../../packages/redis/src). Every key is named in [redis-keys.ts](../../packages/redis/src/redis-keys.ts). Keys are `{prefix}:{TR|T|TI}:...`: `TR` for run data (`config`, `status`, `updated`, `shards`, `heartbeats`, `remainingCount`, `remainingTime`, `reports`), `T` for the queue (`queue`, or `queue:{project}` with project grouping, plus `failed`, `claimed` and `claimed:shard`) and `TI` for the history of a test.
 
 - Claiming is a Lua script that pops the head of the queue and records the claim in the `claimed` hash and the `claimed:shard` hash in the same call. Without a project it pops the main queue first, and when that is empty takes from the longest per-project queue (`queue:{project}`); with one it pops only that project's queue. The script gets every queue key in `KEYS`, so the handler keeps the run's project names, which `startShard` loads with the config.
 - **Raw strings.** The script keeps items as the raw strings it popped. Decoding and re-encoding with `cjson` turns empty arrays into objects and corrupts them. For the same reason the counters are plain string keys and not fields of the config JSON. [ADR 0010](../decisions/0010-redis-lua-raw-strings-and-keys.md).
