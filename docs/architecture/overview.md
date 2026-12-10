@@ -42,7 +42,7 @@ The adapters are described in [adapters.md](adapters.md).
 6. The batch loop ([batch-loop.ts](../../packages/core/src/runner/batch-loop.ts)) claims batches while a worker slot is free. [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts) claims each batch through the `ShardHandler`, sized by `--batch-mode`. See [scheduling.md](scheduling.md).
 7. For each batch, [BatchProcess](../../packages/core/src/runner/batch-process.ts) spawns `playwright test` through the `PlaywrightCli` in [playwright-cli.ts](../../packages/core/src/helpers/playwright-cli.ts) with `--workers 1` and two reporters: `blob` and [test-result-reporter](../../packages/core/src/playwright-tools/test-result-reporter.ts). The reporter prints one JSON line per test begin and end.
 8. The batch process parses the lines and feeds them to [BatchOutcome](../../packages/core/src/runner/batch-outcome.ts). When Playwright exits, the batch outcome decides each test's status and the batch process saves the results through the adapter. See [test-status.md](test-status.md).
-9. After the loop the environment is torn down: global teardown, the temporary config, web servers, browsers. Then the summary is printed and `finishShard` marks the run finished.
+9. After the loop the environment is torn down: teardown projects, global teardown, the temporary config, web servers, browsers. Then the summary is printed and `finishShard` marks the run finished.
 
 Running `run` on a finished run starts a repeat run: failed tests, tests whose shard died, and tests never claimed go back on the queue.
 
