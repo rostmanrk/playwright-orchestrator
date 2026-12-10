@@ -15,4 +15,5 @@ export const SYMBOLS = {
     PlaywrightCli: Symbol.for('PlaywrightCli'),
     BatchProcess: Symbol.for('BatchProcess'),
     ShardEnvironment: Symbol.for('ShardEnvironment'),
+    OnInterrupt: Symbol.for('OnInterrupt'),
 } as const;

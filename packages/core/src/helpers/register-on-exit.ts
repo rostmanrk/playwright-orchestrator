@@ -2,6 +2,9 @@ import { constants } from 'node:os';
 
 type InterruptHandler = (signal: NodeJS.Signals) => void;
 
+/** Handles the first termination signal instead of exiting. Returns a function that removes the handler. */
+export type OnInterrupt = (handler: InterruptHandler) => () => void;
+
 const callbacks: (() => void)[] = [];
 const interruptHandlers = new Set<InterruptHandler>();
 let handled = false;
@@ -47,8 +50,7 @@ export function registerOnExit(callback: () => void) {
     callbacks.push(callback);
 }
 
-/** Handles the first termination signal instead of exiting. Returns a function that removes the handler. */
-export function registerOnInterrupt(handler: InterruptHandler): () => void {
+export const registerOnInterrupt: OnInterrupt = (handler) => {
     interruptHandlers.add(handler);
     return () => interruptHandlers.delete(handler);
-}
+};

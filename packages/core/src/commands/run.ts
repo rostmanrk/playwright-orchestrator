@@ -16,6 +16,7 @@ import { ShardEnvironment } from '../runner/shard-environment.js';
 import { Container } from 'inversify';
 import * as uuid from 'uuid';
 import { DEFAULT_HEARTBEAT_INTERVAL, DEFAULT_HEARTBEAT_TIMEOUT } from '../helpers/claim.js';
+import { registerOnInterrupt, type OnInterrupt } from '../helpers/register-on-exit.js';
 
 export default async () => {
     const command = program.command('run').description('Start test run shard');
@@ -87,6 +88,7 @@ function registerServices(container: Container) {
     container.bind<PlaywrightCli>(SYMBOLS.PlaywrightCli).to(NodePlaywrightCli).inSingletonScope();
     container.bind<BatchProcess>(SYMBOLS.BatchProcess).to(BatchProcess).inSingletonScope();
     container.bind<ShardEnvironment>(SYMBOLS.ShardEnvironment).to(ShardEnvironment).inSingletonScope();
+    container.bind<OnInterrupt>(SYMBOLS.OnInterrupt).toConstantValue(registerOnInterrupt);
 
     container.bind<TestRunner>(SYMBOLS.TestRunner).to(TestRunner);
 }

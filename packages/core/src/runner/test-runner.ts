@@ -8,7 +8,7 @@ import { SYMBOLS } from '../symbols.js';
 import { playwrightVersion, type PlaywrightCli } from '../helpers/playwright-cli.js';
 import { BatchProcess } from './batch-process.js';
 import { cliVersion } from '../commands/version.js';
-import { registerOnInterrupt } from '../helpers/register-on-exit.js';
+import type { OnInterrupt } from '../helpers/register-on-exit.js';
 import { runBatches } from './batch-loop.js';
 import { startHeartbeat } from './heartbeat.js';
 import { entryPassed, type BatchEntryOutcome } from './batch-outcome.js';
@@ -27,6 +27,7 @@ export class TestRunner {
         @inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter,
         @inject(SYMBOLS.BatchProcess) private readonly batchProcess: BatchProcess,
         @inject(SYMBOLS.PlaywrightCli) private readonly playwrightCli: PlaywrightCli,
+        @inject(SYMBOLS.OnInterrupt) private readonly onInterrupt: OnInterrupt,
     ) {}
 
     async runTests(): Promise<boolean> {
@@ -66,7 +67,7 @@ export class TestRunner {
     }
 
     private handleInterrupts() {
-        registerOnInterrupt((signal) => {
+        this.onInterrupt((signal) => {
             this.reporter.warn(`Received ${signal}, stopping running tests. Send it again to exit immediately.`);
             this.interruption.abort();
         });
