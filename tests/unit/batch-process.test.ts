@@ -11,7 +11,7 @@ import type { TestItem, TestRunConfig } from '../../packages/core/src/types/adap
 import { Grouping } from '../../packages/core/src/types/adapters.js';
 import { TestStatus } from '../../packages/core/src/types/test-info.js';
 import { makeGrepPatterns } from '../../packages/core/src/helpers/regex.js';
-import { registerOnExit } from '../../packages/core/src/helpers/register-on-exit.js';
+import { removeTrackedTempFiles } from '../../packages/core/src/helpers/temp-files.js';
 import { deferred } from '../utils/deferred.js';
 import {
     type ConfigOverrides,
@@ -26,8 +26,6 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     const fsPromises = await importOriginal<typeof import('node:fs/promises')>();
     return { ...fsPromises, writeFile: vi.fn(fsPromises.writeFile), rm: vi.fn(fsPromises.rm) };
 });
-
-vi.mock('../../packages/core/src/helpers/register-on-exit.js', () => ({ registerOnExit: vi.fn() }));
 
 interface PlaywrightRun {
     args: string[];
@@ -434,8 +432,7 @@ describe('BatchProcess — failures to start', () => {
         expect(result).toEqual({ outcomes: [expect.objectContaining({ status: TestStatus.Passed })] });
         const testListFile = run.args[1];
         expect(existsSync(testListFile)).toBe(true);
-        const removeOnExit = vi.mocked(registerOnExit).mock.lastCall![0];
-        removeOnExit();
+        removeTrackedTempFiles();
         expect(existsSync(testListFile)).toBe(false);
     });
 });
