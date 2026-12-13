@@ -1,16 +1,16 @@
 import { inject, injectable } from 'inversify';
 import { SYMBOLS } from '../symbols.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
+import type { EnvironmentPart } from './environment-part.js';
 import { loadPlaywrightModule, type PlaywrightConfig } from '../helpers/playwright-config.js';
 
 @injectable()
 export class WebServerManager {
-    private plugins: any[] = [];
-
     constructor(@inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter) {}
 
-    async startServers(playwrightConfig: PlaywrightConfig): Promise<void> {
-        if (!playwrightConfig.webServers?.length) return;
+    /** Starts the config's web servers; `stop` also stops servers that are still starting */
+    start(playwrightConfig: PlaywrightConfig): EnvironmentPart<void> {
+        if (!playwrightConfig.webServers?.length) return { ready: Promise.resolve(), stop: () => Promise.resolve() };
 
         const { webServer } = loadPlaywrightModule('playwright/lib/plugins');
 
@@ -19,19 +19,19 @@ export class WebServerManager {
             onStdErr: (text: string) => this.reporter.error(text),
         };
 
-        this.plugins = playwrightConfig.webServers.map((s: any) =>
-            webServer({ ...s, url: s.url || `http://localhost:${s.port}` }),
+        const plugins = playwrightConfig.webServers.map((server: any) =>
+            webServer({ ...server, url: server.url || `http://localhost:${server.port}` }),
         );
 
-        const promise = Promise.all(
-            this.plugins.map((p: any) => p.setup(null, playwrightConfig.configDir, minimalReporter)),
-        );
-        this.reporter.addLoading('[ Starting web servers ]', promise);
-        await promise;
-    }
-
-    async stopServers(): Promise<void> {
-        await Promise.all(this.plugins.map((p: any) => p.teardown()));
-        this.plugins = [];
+        const ready = Promise.all(
+            plugins.map((plugin: any) => plugin.setup(null, playwrightConfig.configDir, minimalReporter)),
+        ).then(() => {});
+        this.reporter.addLoading('[ Starting web servers ]', ready);
+        return {
+            ready,
+            stop: async () => {
+                await Promise.all(plugins.map((plugin: any) => plugin.teardown()));
+            },
+        };
     }
 }

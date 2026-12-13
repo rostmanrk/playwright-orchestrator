@@ -1,154 +1,54 @@
 import { inject, injectable } from 'inversify';
-import type { Project } from '../types/test-info.js';
 import { SYMBOLS } from '../symbols.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
+import type { EnvironmentPart } from './environment-part.js';
 import { loadGlobalHookFn, type PlaywrightConfig } from '../helpers/playwright-config.js';
-import type { Environment } from './shard-environment.js';
 
 @injectable()
 export class GlobalSetupManager {
-    private loadGlobalHook: any;
-    private globalSetupTeardowns: Array<() => Promise<void> | void> = [];
-
     constructor(@inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter) {}
 
-    async runSetup(environment: Environment, playwrightConfig: PlaywrightConfig): Promise<void> {
-        this.loadGlobalHook = loadGlobalHookFn();
-        await this.runGlobalSetup(playwrightConfig);
-        await this.runSetupProjects(environment);
-    }
-
-    private async runGlobalSetup(playwrightConfig: PlaywrightConfig): Promise<void> {
-        if (!playwrightConfig.globalSetups?.length) return;
-
-        const promise = this.executeSetups(playwrightConfig);
-        this.reporter.addLoading(`[ Running global setup ]`, promise);
-        await promise;
-    }
-
-    private async executeSetups(playwrightConfig: PlaywrightConfig): Promise<void> {
-        for (const file of playwrightConfig.globalSetups) {
-            const setupHook = await this.loadGlobalHook(playwrightConfig, file);
-            const teardown = await setupHook(playwrightConfig.config);
-            if (typeof teardown === 'function') {
-                this.globalSetupTeardowns.push(teardown);
+    /**
+     * Runs the config's global setup files. `stop` runs the functions they returned, in reverse, then the global
+     * teardown files, also after a setup file failed.
+     */
+    start(playwrightConfig: PlaywrightConfig): EnvironmentPart<void> {
+        const hookLoader = Promise.resolve().then(() => loadGlobalHookFn());
+        const returnedTeardowns: (() => Promise<void> | void)[] = [];
+        const runSetups = async () => {
+            const loadGlobalHook = await hookLoader;
+            for (const file of playwrightConfig.globalSetups) {
+                const setupHook = await loadGlobalHook(playwrightConfig, file);
+                const teardown = await setupHook(playwrightConfig.config);
+                if (typeof teardown === 'function') returnedTeardowns.push(teardown);
             }
-        }
-    }
-
-    private async runSetupProjects(environment: Environment): Promise<void> {
-        const setupOrder = this.topologicalSort(environment.config.projects);
-        if (setupOrder.length === 0) return;
-
-        for (const projectName of setupOrder) {
-            const promise = this.runDependencyProject(projectName, environment);
-            this.reporter.addLoading(`[ Running dependency project "${projectName}" ]`, promise);
-            await promise;
-        }
-    }
-
-    async runTeardownProjects(environment: Environment): Promise<void> {
-        const projects = this.collectTeardownProjects(environment.config.projects);
-        if (!projects || projects.length === 0) return;
-
-        for (const projectName of projects.reverse()) {
-            const promise = this.runDependencyProject(projectName, environment);
-            this.reporter.addLoading(`[ Running teardown project "${projectName}" ]`, promise);
-            await promise;
-        }
-    }
-
-    private async runDependencyProject(projectName: string, { config, playwright }: Environment): Promise<void> {
-        const args = ['--project', projectName, '--reporter', 'list', ...this.cleanArgs(config.args)];
-        const code = await playwright.run(args);
-        if (code !== 0) throw new Error(`Project "${projectName}" failed with exit code ${code}`);
-    }
-
-    private cleanArgs(args: string[]): string[] {
-        const filtered: string[] = [];
-        for (let i = 0; i < args.length; i++) {
-            const arg = args[i];
-            if (arg === '--project' && i + 1 < args.length) {
-                i++;
-                continue;
+        };
+        const runTeardowns = async () => {
+            const loadGlobalHook = await hookLoader;
+            for (const teardown of [...returnedTeardowns].reverse()) {
+                await teardown();
             }
-            filtered.push(arg);
-        }
-        return filtered;
-    }
-
-    private collectTeardownProjects(projects: Project[]): string[] {
-        const teardownNames = new Set<string>();
-        for (const project of projects) {
-            if (project.teardown) {
-                teardownNames.add(project.teardown);
+            for (const file of playwrightConfig.globalTeardowns ?? []) {
+                const teardownHook = await loadGlobalHook(playwrightConfig, file);
+                await teardownHook(playwrightConfig.config);
             }
-        }
-        return [...teardownNames];
-    }
-
-    private topologicalSort(projects: Project[]): string[] {
-        const dependencyNames = new Set<string>();
-        for (const project of projects) {
-            for (const dep of project.dependencies) {
-                dependencyNames.add(dep);
-            }
-        }
-        if (dependencyNames.size === 0) return [];
-
-        const projectMap = new Map(projects.map((p) => [p.name, p]));
-        const inDegree = new Map<string, number>();
-        const edges = new Map<string, string[]>();
-
-        for (const name of dependencyNames) {
-            inDegree.set(name, 0);
-            edges.set(name, []);
-        }
-
-        for (const name of dependencyNames) {
-            const project = projectMap.get(name);
-            if (!project) continue;
-            for (const dep of project.dependencies) {
-                if (dependencyNames.has(dep)) {
-                    edges.get(dep)!.push(name);
-                    inDegree.set(name, (inDegree.get(name) ?? 0) + 1);
+        };
+        const ready = playwrightConfig.globalSetups?.length
+            ? this.showLoading('[ Running global setup ]', runSetups())
+            : hookLoader.then(() => {});
+        return {
+            ready,
+            stop: async () => {
+                await ready.catch(() => {});
+                if (playwrightConfig.globalTeardowns?.length || returnedTeardowns.length) {
+                    await this.showLoading('[ Running global teardown ]', runTeardowns());
                 }
-            }
-        }
-
-        const queue = [...dependencyNames].filter((n) => inDegree.get(n) === 0);
-        const result: string[] = [];
-
-        while (queue.length > 0) {
-            const node = queue.shift()!;
-            result.push(node);
-            for (const neighbor of edges.get(node) ?? []) {
-                const newDegree = inDegree.get(neighbor)! - 1;
-                inDegree.set(neighbor, newDegree);
-                if (newDegree === 0) queue.push(neighbor);
-            }
-        }
-
-        if (result.length !== dependencyNames.size) {
-            throw new Error('Circular dependency detected among setup projects');
-        }
-        return result;
+            },
+        };
     }
 
-    async runGlobalTeardown(playwrightConfig: PlaywrightConfig): Promise<void> {
-        if (!playwrightConfig.globalTeardowns?.length && !this.globalSetupTeardowns.length) return;
-        const promise = this.executeTeardowns(playwrightConfig);
-        this.reporter.addLoading(`[ Running global teardown ]`, promise);
-        await promise;
-    }
-
-    private async executeTeardowns(playwrightConfig: PlaywrightConfig): Promise<void> {
-        for (const teardown of this.globalSetupTeardowns.reverse()) {
-            await teardown();
-        }
-        for (const file of playwrightConfig.globalTeardowns ?? []) {
-            const teardownHook = await this.loadGlobalHook(playwrightConfig, file);
-            await teardownHook(playwrightConfig.config);
-        }
+    private showLoading(message: string, running: Promise<void>): Promise<void> {
+        this.reporter.addLoading(message, running);
+        return running;
     }
 }

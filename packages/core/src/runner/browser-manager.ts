@@ -1,61 +1,53 @@
 import { inject, injectable } from 'inversify';
 import playwright, { BrowserServer } from 'playwright';
-import { Project } from '../types/test-info.js';
+import type { Project } from '../types/test-info.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
+import type { EnvironmentPart } from './environment-part.js';
 import { SYMBOLS } from '../symbols.js';
-import { TestRunConfig } from '../types/adapters.js';
+import { toError } from '../helpers/error.js';
 
 @injectable()
 export class BrowserManager {
-    private browsers: Map<string, BrowserServer> = new Map();
-
     constructor(@inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter) {}
 
-    public getBrowserLinks(): Record<string, string> {
-        const links: Record<string, string> = {};
-        for (const [name, browser] of this.browsers.entries()) {
-            links[name] = browser.wsEndpoint();
-        }
-        return links;
+    /**
+     * Launches a browser server for each project that names a browser; `ready` gives each such project's endpoint.
+     * `stop` waits for launches still running, then closes every browser that launched.
+     */
+    start(projects: Project[]): EnvironmentPart<Record<string, string>> {
+        const launches = Promise.allSettled(projects.map((project) => this.launch(project)));
+        return {
+            ready: launches.then((results) => {
+                const endpoints: Record<string, string> = {};
+                for (const result of results) {
+                    if (result.status === 'rejected') throw result.reason;
+                    if (result.value) endpoints[result.value.projectName] = result.value.browser.wsEndpoint();
+                }
+                return endpoints;
+            }),
+            stop: async () => {
+                const results = await launches;
+                const launched = results.flatMap((result) =>
+                    result.status === 'fulfilled' && result.value ? [result.value.browser] : [],
+                );
+                await Promise.all(launched.map((browser) => browser.close()));
+            },
+        };
     }
 
-    public async runBrowsers(config: TestRunConfig): Promise<Record<string, string>> {
-        const launches = await Promise.allSettled(config.projects.map((p) => this.setupBrowser(p)));
-        const failed = launches.find((launch) => launch.status === 'rejected');
-        if (failed) throw failed.reason;
-        return this.getBrowserLinks();
-    }
-
-    public async closeBrowsers(): Promise<void> {
-        await Promise.all(Array.from(this.browsers.keys()).map((projectName) => this.teardownBrowser(projectName)));
-    }
-
-    private async setupBrowser(project: Project): Promise<void> {
+    private async launch(project: Project): Promise<{ projectName: string; browser: BrowserServer } | undefined> {
         const browserType = project.use?.browserName ?? project.use?.defaultBrowserType;
-        if (!browserType) {
-            return;
-        }
+        if (!browserType) return undefined;
         try {
-            const browserLauncher = playwright[browserType];
-            const message = `[ Setting up browser for project "${project.name}" with type: ${browserType} ]`;
-            const setup = browserLauncher.launchServer(project?.use?.launchOptions).then((browser) => {
-                this.browsers.set(project.name, browser);
-            });
-            this.reporter.addLoading(message, setup);
-            await setup;
-        } catch (e) {
-            this.reporter.error(
-                `Failed to launch browser for project "${project.name}": ${e instanceof Error ? e.message : String(e)}`,
+            const launching = playwright[browserType].launchServer(project.use?.launchOptions);
+            this.reporter.addLoading(
+                `[ Setting up browser for project "${project.name}" with type: ${browserType} ]`,
+                launching,
             );
-            throw e;
-        }
-    }
-
-    private async teardownBrowser(projectName: string): Promise<void> {
-        const browser = this.browsers.get(projectName);
-        if (browser) {
-            await browser.close();
-            this.browsers.delete(projectName);
+            return { projectName: project.name, browser: await launching };
+        } catch (error) {
+            this.reporter.error(`Failed to launch browser for project "${project.name}": ${toError(error).message}`);
+            throw error;
         }
     }
 }

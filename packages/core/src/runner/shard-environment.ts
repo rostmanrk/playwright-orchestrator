@@ -12,7 +12,9 @@ import { toError } from '../helpers/error.js';
 import { BrowserManager } from './browser-manager.js';
 import { WebServerManager } from './web-server-manager.js';
 import { GlobalSetupManager } from './global-setup-manager.js';
+import { SetupProjectManager } from './setup-project-manager.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
+import type { EnvironmentPart } from './environment-part.js';
 
 export interface Environment {
     config: TestRunConfig;
@@ -29,6 +31,7 @@ export class ShardEnvironment {
         @inject(SYMBOLS.BrowserManager) private readonly browserManager: BrowserManager,
         @inject(SYMBOLS.WebServerManager) private readonly webServerManager: WebServerManager,
         @inject(SYMBOLS.GlobalSetupManager) private readonly globalSetupManager: GlobalSetupManager,
+        @inject(SYMBOLS.SetupProjectManager) private readonly setupProjectManager: SetupProjectManager,
         @inject(SYMBOLS.PlaywrightCli) private readonly playwrightCli: PlaywrightCli,
     ) {
         registerOnExit(() => {
@@ -44,38 +47,31 @@ export class ShardEnvironment {
      * Throws the first error of setup or `body`; otherwise the first teardown error. Other teardown errors are reported.
      */
     async run(config: TestRunConfig, body: (environment: Environment) => Promise<void>): Promise<void> {
-        const teardowns: (() => Promise<void>)[] = [];
+        const stops: (() => Promise<void>)[] = [];
+        const start = <T>(part: EnvironmentPart<T>): Promise<T> => {
+            stops.push(() => part.stop());
+            return part.ready;
+        };
         let failure: { error: unknown } | undefined;
         try {
             if (!config.configFile) throw new Error('No config file provided');
             const playwrightConfig = await loadPlaywrightConfig(config.configFile);
-            teardowns.push(() => this.browserManager.closeBrowsers());
-            teardowns.push(() => this.webServerManager.stopServers());
-            const browsersStarting = this.browserManager.runBrowsers(config);
-            let browsers: Record<string, string>;
-            try {
-                [browsers] = await Promise.all([
-                    browsersStarting,
-                    this.webServerManager.startServers(playwrightConfig),
-                ]);
-            } catch (error) {
-                // Web servers can be stopped while starting, but a browser still launching would be missed
-                await browsersStarting.catch(() => {});
-                throw error;
-            }
-            const tempConfigFile = await this.writeTempConfig(config.configFile, browsers, teardowns);
+            const [browsers] = await Promise.all([
+                start(this.browserManager.start(config.projects)),
+                start(this.webServerManager.start(playwrightConfig)),
+            ]);
+            const tempConfigFile = await start(this.writeTempConfig(config.configFile, browsers));
             const environment: Environment = { config, playwright: withConfig(this.playwrightCli, tempConfigFile) };
-            teardowns.push(() => this.globalSetupManager.runGlobalTeardown(playwrightConfig));
-            teardowns.push(() => this.globalSetupManager.runTeardownProjects(environment));
-            await this.globalSetupManager.runSetup(environment, playwrightConfig);
+            await start(this.globalSetupManager.start(playwrightConfig));
+            await start(this.setupProjectManager.start(environment));
             await body(environment);
         } catch (error) {
             failure = { error };
         }
         const teardownErrors: unknown[] = [];
-        for (const teardown of teardowns.reverse()) {
+        for (const stop of stops.reverse()) {
             try {
-                await teardown();
+                await stop();
             } catch (error) {
                 teardownErrors.push(error);
             }
@@ -97,11 +93,7 @@ export class ShardEnvironment {
     }
 
     /** Writes a config that disables what the shard runs itself and points projects at the browser servers */
-    private async writeTempConfig(
-        file: string,
-        browsers: Record<string, string>,
-        teardowns: (() => Promise<void>)[],
-    ): Promise<string> {
+    private writeTempConfig(file: string, browsers: Record<string, string>): EnvironmentPart<string> {
         const content = `
 import config from '${path.resolve(file).replace(/\\/g, '/')}';
 
@@ -125,12 +117,15 @@ export default config;`;
 
         const tempFile = path.join(path.dirname(path.resolve(file)), `.playwright-${uuid.v7()}.config.tmp.ts`);
         this.tempConfigFiles.add(tempFile);
-        teardowns.push(async () => {
-            await rm(tempFile, { force: true });
-            this.tempConfigFiles.delete(tempFile);
-        });
-        await writeFile(tempFile, content);
-        return tempFile;
+        const ready = writeFile(tempFile, content).then(() => tempFile);
+        return {
+            ready,
+            stop: async () => {
+                await ready.catch(() => {});
+                await rm(tempFile, { force: true });
+                this.tempConfigFiles.delete(tempFile);
+            },
+        };
     }
 }
 

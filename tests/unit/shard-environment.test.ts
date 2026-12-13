@@ -3,10 +3,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { ShardEnvironment, type Environment } from '../../packages/core/src/runner/shard-environment.js';
+import type { EnvironmentPart } from '../../packages/core/src/runner/environment-part.js';
 import { TestExecutionReporter } from '../../packages/core/src/runner/test-execution-reporter.js';
 import type { BrowserManager } from '../../packages/core/src/runner/browser-manager.js';
 import type { WebServerManager } from '../../packages/core/src/runner/web-server-manager.js';
 import type { GlobalSetupManager } from '../../packages/core/src/runner/global-setup-manager.js';
+import type { SetupProjectManager } from '../../packages/core/src/runner/setup-project-manager.js';
 import { loadPlaywrightConfig, type PlaywrightConfig } from '../../packages/core/src/helpers/playwright-config.js';
 import type { PlaywrightCli } from '../../packages/core/src/helpers/playwright-cli.js';
 import { makeConfig } from '../utils/factories.js';
@@ -31,42 +33,50 @@ interface PlaywrightRun {
 
 type Step =
     | 'loadConfig'
-    | 'runBrowsers'
-    | 'startServers'
-    | 'runSetup'
-    | 'runTeardownProjects'
-    | 'runGlobalTeardown'
-    | 'stopServers'
-    | 'closeBrowsers';
+    | 'startBrowsers'
+    | 'startWebServers'
+    | 'startGlobalSetup'
+    | 'startSetupProjects'
+    | 'stopSetupProjects'
+    | 'stopGlobalSetup'
+    | 'stopWebServers'
+    | 'stopBrowsers';
 
 /**
- * An environment whose parts record each step in `steps`, fail the steps in `failing` and never finish the steps
- * in `pending`
+ * An environment whose parts record each step in `steps`, fail the steps in `failing` and never finish starting
+ * the parts in `pending`
  */
 function makeEnvironment(failing: Partial<Record<Step, Error>> = {}, pending: Step[] = []) {
     const steps: string[] = [];
-    const step =
-        <T>(name: Step, value?: T) =>
-        () => {
-            steps.push(name);
-            if (pending.includes(name)) return new Promise<T>(() => {});
-            const error = failing[name];
-            return error ? Promise.reject(error) : Promise.resolve(value as T);
-        };
-    vi.mocked(loadPlaywrightConfig).mockImplementation(step('loadConfig', playwrightConfig));
+    const stopOf = (name: Step) => () => {
+        steps.push(name);
+        const error = failing[name];
+        return error ? Promise.reject(error) : Promise.resolve();
+    };
+    const part = <T>(startName: Step, stopName: Step, value?: T) =>
+        vi.fn((..._args: unknown[]): EnvironmentPart<T> => {
+            steps.push(startName);
+            const error = failing[startName];
+            const ready = pending.includes(startName)
+                ? new Promise<T>(() => {})
+                : error
+                  ? Promise.reject(error)
+                  : Promise.resolve(value as T);
+            return { ready, stop: stopOf(stopName) };
+        });
+    vi.mocked(loadPlaywrightConfig).mockImplementation(() => {
+        steps.push('loadConfig');
+        const error = failing.loadConfig;
+        return error ? Promise.reject(error) : Promise.resolve(playwrightConfig);
+    });
     const browserManager = {
-        runBrowsers: vi.fn(step('runBrowsers', { chrome: 'ws://browser' })),
-        closeBrowsers: vi.fn(step('closeBrowsers')),
+        start: part('startBrowsers', 'stopBrowsers', { chrome: 'ws://browser' }),
     } as unknown as BrowserManager;
-    const webServerManager = {
-        startServers: vi.fn(step('startServers')),
-        stopServers: vi.fn(step('stopServers')),
-    } as unknown as WebServerManager;
-    const globalSetupManager = {
-        runSetup: vi.fn(step('runSetup')),
-        runTeardownProjects: vi.fn(step('runTeardownProjects')),
-        runGlobalTeardown: vi.fn(step('runGlobalTeardown')),
-    } as unknown as GlobalSetupManager;
+    const webServerManager = { start: part('startWebServers', 'stopWebServers') } as unknown as WebServerManager;
+    const globalSetupManager = { start: part('startGlobalSetup', 'stopGlobalSetup') } as unknown as GlobalSetupManager;
+    const setupProjectManager = {
+        start: part('startSetupProjects', 'stopSetupProjects'),
+    } as unknown as SetupProjectManager;
     const playwrightRuns: PlaywrightRun[] = [];
     const playwrightCli: PlaywrightCli = {
         supportsTestList: false,
@@ -82,9 +92,19 @@ function makeEnvironment(failing: Partial<Record<Step, Error>> = {}, pending: St
         browserManager,
         webServerManager,
         globalSetupManager,
+        setupProjectManager,
         playwrightCli,
     );
-    return { shardEnvironment, steps, browserManager, webServerManager, globalSetupManager, errors, playwrightRuns };
+    return {
+        shardEnvironment,
+        steps,
+        browserManager,
+        webServerManager,
+        globalSetupManager,
+        setupProjectManager,
+        errors,
+        playwrightRuns,
+    };
 }
 
 const tempFolders: string[] = [];
@@ -118,14 +138,15 @@ describe('ShardEnvironment', () => {
 
         expect(steps).toEqual([
             'loadConfig',
-            'runBrowsers',
-            'startServers',
-            'runSetup',
+            'startBrowsers',
+            'startWebServers',
+            'startGlobalSetup',
+            'startSetupProjects',
             'body',
-            'runTeardownProjects',
-            'runGlobalTeardown',
-            'stopServers',
-            'closeBrowsers',
+            'stopSetupProjects',
+            'stopGlobalSetup',
+            'stopWebServers',
+            'stopBrowsers',
         ]);
     });
 
@@ -169,19 +190,21 @@ describe('ShardEnvironment', () => {
         expect(tempConfig).toContain('const browsers: Record<string, string> = {"chrome":"ws://browser"};');
     });
 
-    it('passes the loaded Playwright config to the web servers and global setup and teardown', async () => {
-        const { shardEnvironment, webServerManager, globalSetupManager } = makeEnvironment();
+    it('passes the projects to the browsers, the Playwright config to the other parts and the environment to the setup projects', async () => {
+        const { shardEnvironment, browserManager, webServerManager, globalSetupManager, setupProjectManager } =
+            makeEnvironment();
+        const config = makeShardConfig();
         let environment: Environment | undefined;
 
-        await shardEnvironment.run(makeShardConfig(), (given) => {
+        await shardEnvironment.run(config, (given) => {
             environment = given;
             return Promise.resolve();
         });
 
-        expect(webServerManager.startServers).toHaveBeenCalledWith(playwrightConfig);
-        expect(globalSetupManager.runSetup).toHaveBeenCalledWith(environment, playwrightConfig);
-        expect(globalSetupManager.runTeardownProjects).toHaveBeenCalledWith(environment);
-        expect(globalSetupManager.runGlobalTeardown).toHaveBeenCalledWith(playwrightConfig);
+        expect(browserManager.start).toHaveBeenCalledWith(config.projects);
+        expect(webServerManager.start).toHaveBeenCalledWith(playwrightConfig);
+        expect(globalSetupManager.start).toHaveBeenCalledWith(playwrightConfig);
+        expect(setupProjectManager.start).toHaveBeenCalledWith(environment);
     });
 
     it('starts nothing when the run has no config file', async () => {
@@ -200,27 +223,63 @@ describe('ShardEnvironment', () => {
 
         await expect(shardEnvironment.run(makeShardConfig(), () => Promise.reject(error))).rejects.toBe(error);
 
-        expect(steps.slice(-4)).toEqual(['runTeardownProjects', 'runGlobalTeardown', 'stopServers', 'closeBrowsers']);
+        expect(steps.slice(-4)).toEqual(['stopSetupProjects', 'stopGlobalSetup', 'stopWebServers', 'stopBrowsers']);
     });
 
-    it('runs global teardown when global setup fails, without running the body', async () => {
-        const error = new Error('setup project failed');
-        const { shardEnvironment, steps } = makeEnvironment({ runSetup: error });
+    it('stops what started and never starts the setup projects when global setup fails', async () => {
+        const error = new Error('global setup failed');
+        const { shardEnvironment, steps } = makeEnvironment({ startGlobalSetup: error });
         const body = vi.fn(() => Promise.resolve());
 
         await expect(shardEnvironment.run(makeShardConfig(), body)).rejects.toBe(error);
 
         expect(body).not.toHaveBeenCalled();
-        expect(steps.slice(-4)).toEqual(['runTeardownProjects', 'runGlobalTeardown', 'stopServers', 'closeBrowsers']);
+        expect(steps.slice(-4)).toEqual(['startGlobalSetup', 'stopGlobalSetup', 'stopWebServers', 'stopBrowsers']);
+        expect(steps).not.toContain('startSetupProjects');
+    });
+
+    it('stops the setup projects first when a setup project fails, without running the body', async () => {
+        const error = new Error('setup project failed');
+        const { shardEnvironment, steps } = makeEnvironment({ startSetupProjects: error });
+        const body = vi.fn(() => Promise.resolve());
+
+        await expect(shardEnvironment.run(makeShardConfig(), body)).rejects.toBe(error);
+
+        expect(body).not.toHaveBeenCalled();
+        expect(steps.slice(-5)).toEqual([
+            'startSetupProjects',
+            'stopSetupProjects',
+            'stopGlobalSetup',
+            'stopWebServers',
+            'stopBrowsers',
+        ]);
     });
 
     it('stops the web servers when a browser fails to launch, and runs no global setup', async () => {
         const error = new Error('browser failed');
-        const { shardEnvironment, steps } = makeEnvironment({ runBrowsers: error });
+        const { shardEnvironment, steps } = makeEnvironment({ startBrowsers: error });
 
         await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(error);
 
-        expect(steps).toEqual(['loadConfig', 'runBrowsers', 'startServers', 'stopServers', 'closeBrowsers']);
+        expect(steps).toEqual(['loadConfig', 'startBrowsers', 'startWebServers', 'stopWebServers', 'stopBrowsers']);
+    });
+
+    it('reports a browser that fails to launch without waiting for the web servers to start', async () => {
+        const error = new Error('browser failed');
+        const { shardEnvironment, steps } = makeEnvironment({ startBrowsers: error }, ['startWebServers']);
+
+        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(error);
+
+        expect(steps).toEqual(['loadConfig', 'startBrowsers', 'startWebServers', 'stopWebServers', 'stopBrowsers']);
+    });
+
+    it('stops the browsers that are still launching when a web server fails', async () => {
+        const error = new Error('server failed');
+        const { shardEnvironment, steps } = makeEnvironment({ startWebServers: error }, ['startBrowsers']);
+
+        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(error);
+
+        expect(steps).toEqual(['loadConfig', 'startBrowsers', 'startWebServers', 'stopWebServers', 'stopBrowsers']);
     });
 
     it('stops nothing when the Playwright config cannot be loaded', async () => {
@@ -232,63 +291,25 @@ describe('ShardEnvironment', () => {
         expect(steps).toEqual(['loadConfig']);
     });
 
-    it('runs every teardown step, throws the first teardown error and reports the others', async () => {
-        const teardownError = new Error('teardown project failed');
+    it('runs every stop, throws the first stop error and reports the others', async () => {
+        const stopError = new Error('teardown project failed');
         const { shardEnvironment, steps, errors } = makeEnvironment({
-            runTeardownProjects: teardownError,
-            stopServers: new Error('server would not stop'),
+            stopSetupProjects: stopError,
+            stopWebServers: new Error('server would not stop'),
         });
 
-        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(teardownError);
+        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(stopError);
 
-        expect(steps.slice(-4)).toEqual(['runTeardownProjects', 'runGlobalTeardown', 'stopServers', 'closeBrowsers']);
+        expect(steps.slice(-4)).toEqual(['stopSetupProjects', 'stopGlobalSetup', 'stopWebServers', 'stopBrowsers']);
         expect(errors).toHaveBeenCalledExactlyOnceWith('Teardown failed: server would not stop');
     });
 
-    it('throws the body error and reports teardown errors when both fail', async () => {
+    it('throws the body error and reports stop errors when both fail', async () => {
         const error = new Error('batch loop failed');
-        const { shardEnvironment, errors } = makeEnvironment({ closeBrowsers: new Error('browser would not close') });
+        const { shardEnvironment, errors } = makeEnvironment({ stopBrowsers: new Error('browser would not close') });
 
         await expect(shardEnvironment.run(makeShardConfig(), () => Promise.reject(error))).rejects.toBe(error);
 
         expect(errors).toHaveBeenCalledExactlyOnceWith('Teardown failed: browser would not close');
-    });
-
-    it('reports a browser that fails to launch without waiting for the web servers to start', async () => {
-        const error = new Error('browser failed');
-        const { shardEnvironment, steps } = makeEnvironment({ runBrowsers: error }, ['startServers']);
-
-        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(error);
-
-        expect(steps).toEqual(['loadConfig', 'runBrowsers', 'startServers', 'stopServers', 'closeBrowsers']);
-    });
-
-    it('waits for the browsers to launch before tearing down when a web server fails', async () => {
-        const error = new Error('server failed');
-        let launched = false;
-        const { shardEnvironment, steps, browserManager } = makeEnvironment({ startServers: error });
-        vi.mocked(browserManager.runBrowsers).mockImplementation(async () => {
-            steps.push('runBrowsers');
-            await new Promise((resolve) => setTimeout(resolve, 10));
-            launched = true;
-            return { chrome: 'ws://browser' };
-        });
-        vi.mocked(browserManager.closeBrowsers).mockImplementation(() => {
-            steps.push(launched ? 'closeBrowsers' : 'closeBrowsers before launch');
-            return Promise.resolve();
-        });
-
-        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(error);
-
-        expect(steps.at(-1)).toBe('closeBrowsers');
-    });
-
-    it('runs global teardown when a teardown project fails', async () => {
-        const error = new Error('teardown project failed');
-        const { shardEnvironment, steps } = makeEnvironment({ runTeardownProjects: error });
-
-        await expect(shardEnvironment.run(makeShardConfig(), () => Promise.resolve())).rejects.toBe(error);
-
-        expect(steps).toContain('runGlobalTeardown');
     });
 });
