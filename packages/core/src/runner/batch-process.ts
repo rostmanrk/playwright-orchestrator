@@ -6,7 +6,6 @@ import * as uuid from 'uuid';
 import { inject, injectable } from 'inversify';
 import type { TestItem, TestRunConfig, TestRunContext } from '../types/adapters.js';
 import type { TestReportEvent } from '../types/reporter.js';
-import type { Project } from '../types/test-info.js';
 import { SYMBOLS } from '../symbols.js';
 import type { PlaywrightCli } from '../helpers/playwright-cli.js';
 import type { Adapter } from '../adapters/adapter.js';
@@ -15,8 +14,8 @@ import { registerOnExit } from '../helpers/register-on-exit.js';
 import { buildTestList, canSelectWithTestList } from '../helpers/test-list.js';
 import { makeGrepPatterns } from '../helpers/regex.js';
 import { toError } from '../helpers/error.js';
-import { BatchOutcome, entryPassed, type BatchEntryOutcome, type BatchResult } from './batch-outcome.js';
-import { TestExecutionReporter } from './test-execution-reporter.js';
+import { BatchOutcome, type BatchEntryOutcome, type BatchResult } from './batch-outcome.js';
+import { TestExecutionReporter, type BatchProgress } from './test-execution-reporter.js';
 import type { Environment } from './shard-environment.js';
 
 export interface BatchContext extends Environment {
@@ -33,10 +32,9 @@ interface PlaywrightEnd {
 }
 
 interface RunningBatch {
-    name: string;
     config: TestRunConfig;
     outcome: BatchOutcome;
-    projects: Map<string, Project>;
+    progress: BatchProgress;
 }
 
 @injectable()
@@ -59,7 +57,7 @@ export class BatchProcess {
     /**
      * Runs the batch in one Playwright process, decides each test's status from its events and records it.
      * Never rejects: a batch that cannot start, run or save resolves with `error`. When the batch outcome cannot
-     * be built or shown, Playwright is not started, no result is saved and the tests stay claimed.
+     * be built or the batch cannot be shown, Playwright is not started, no result is saved and the tests stay claimed.
      */
     async run(
         tests: TestItem[],
@@ -104,17 +102,9 @@ export class BatchProcess {
     }
 
     private startBatch(tests: TestItem[], batchNumber: number, config: TestRunConfig): RunningBatch {
-        const batch: RunningBatch = {
-            name: `Batch ${batchNumber}`,
-            config,
-            outcome: new BatchOutcome(tests, config.projects),
-            projects: new Map(config.projects.map((project) => [project.name, project])),
-        };
-        this.reporter.batchStarted(batch.name);
-        for (const test of tests) {
-            this.reporter.entryStarted(batch.name, test);
-        }
-        return batch;
+        const outcome = new BatchOutcome(tests, config.projects);
+        const progress = this.reporter.startBatch(`Batch ${batchNumber}`, tests, config.projects);
+        return { config, outcome, progress };
     }
 
     /** Arguments that make Playwright run exactly the batch's tests */
@@ -154,47 +144,15 @@ export class BatchProcess {
             return;
         }
         try {
-            if (event.type === 'begin') {
-                this.handleBegin(batch, event);
-            } else if (event.type === 'end') {
-                this.handleEnd(batch, event);
+            if (!batch.outcome.includes(event.test.testId)) {
+                if (event.type === 'begin') this.reporter.error(`Test with id ${event.test.testId} not found.`);
+                return;
             }
+            if (event.type === 'end') batch.outcome.end(event);
+            batch.progress.event(event);
         } catch (error) {
             this.reporter.error(`Failed to handle test report event: ${toError(error).message}`);
         }
-    }
-
-    private handleBegin(batch: RunningBatch, event: TestReportEvent) {
-        const child = batch.outcome.begin(event);
-        if (!child) {
-            this.reporter.error(`Test with id ${event.test.testId} not found.`);
-            return;
-        }
-        const { test, childId } = child;
-        this.reporter.childStarted(test, childId, this.displayName(batch, event, test));
-    }
-
-    private handleEnd(batch: RunningBatch, event: TestReportEvent) {
-        const child = batch.outcome.end(event);
-        if (!child?.settled) return;
-        this.reporter.childSettled(child.test, child.childId, child.settled.ok);
-    }
-
-    private displayName(batch: RunningBatch, event: TestReportEvent, test: TestItem) {
-        const {
-            test: { titlePath, repeatEachIndex },
-            result: { retry },
-            project,
-        } = event;
-        let displayName = `[${project}] ${test.meta.file} > ${titlePath.join(' > ')}`;
-        const repeatEach = batch.projects.get(project)?.repeatEach ?? 1;
-        if (repeatEach > 1) {
-            displayName += ` (${repeatEachIndex + 1}/${repeatEach})`;
-        }
-        if (retry > 0) {
-            displayName += ` (retry: ${retry})`;
-        }
-        return displayName;
     }
 
     /**
@@ -207,35 +165,31 @@ export class BatchProcess {
         try {
             outcomes = batch.outcome.finish();
         } catch (finishError) {
-            this.reporter.batchFinished(batch.name, false);
+            batch.progress.finish(false, []);
             return { outcomes: [], error: toError(finishError) };
         }
         const saves = await Promise.allSettled(outcomes.map((outcome) => this.saveEntry(batch, outcome, end)));
         const saveFailure = saves.find((save) => save.status === 'rejected');
         if (saveFailure) {
-            this.reporter.batchFinished(batch.name, false);
             const saved = outcomes.filter((_, index) => saves[index].status === 'fulfilled');
+            batch.progress.finish(false, saved);
             return { outcomes: saved, error: toError(saveFailure.reason) };
         }
         const ok = !startError && !outcomes.some(({ unreported }) => unreported);
-        this.reporter.batchFinished(batch.name, ok);
+        batch.progress.finish(ok, outcomes);
         return startError ? { outcomes, error: startError } : { outcomes };
     }
 
     private async saveEntry(batch: RunningBatch, outcome: BatchEntryOutcome, end: PlaywrightEnd) {
-        const { test, status, duration, unreported, childIds } = outcome;
+        const { test, status, duration, unreported } = outcome;
         if (unreported) {
             this.reporter.error(`${unreportedReason(test, end)} Marking it as failed.`);
-            for (const childId of childIds) {
-                this.reporter.childSettled(test, childId, false);
-            }
         }
         const historyItem = { status, duration, updated: Date.now() };
         const { historyWindow } = batch.config.options;
         await this.adapter.recordTestResult(this.runContext.runId, test, (testHistory) =>
             recordResult(testHistory, historyItem, historyWindow, test),
         );
-        this.reporter.entryFinished(test, entryPassed(outcome));
     }
 }
 

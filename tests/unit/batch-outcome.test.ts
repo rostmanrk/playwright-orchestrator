@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BatchOutcome } from '../../packages/core/src/runner/batch-outcome.js';
+import { BatchOutcome, childIdOf } from '../../packages/core/src/runner/batch-outcome.js';
 import type { TestItem } from '../../packages/core/src/types/adapters.js';
 import { TestStatus } from '../../packages/core/src/types/test-info.js';
 import { type EventOptions, makeEvent, makeProject, makeTestItem } from '../utils/factories.js';
@@ -11,10 +11,9 @@ function makeOutcome(tests: TestItem[], { repeatEach = 1, projects = ['chrome'] 
     );
 }
 
-/** Sends a begin + end pair for one Playwright test result and returns what `end` returned */
+/** Records one Playwright test result */
 function report(outcome: BatchOutcome, options: Omit<EventOptions, 'type'>) {
-    outcome.begin(makeEvent({ ...options, type: 'begin' }));
-    return outcome.end(makeEvent({ ...options, type: 'end' }));
+    outcome.end(makeEvent({ ...options, type: 'end' }));
 }
 
 function outcomeOf(outcome: BatchOutcome, testId: string) {
@@ -33,43 +32,47 @@ describe('BatchOutcome — events', () => {
     it('ignores events of a test outside the batch', () => {
         const outcome = makeOutcome([makeTestItem('foo')]);
 
-        expect(outcome.begin(makeEvent({ testId: 'other', type: 'begin' }))).toBeUndefined();
-        expect(outcome.end(makeEvent({ testId: 'other' }))).toBeUndefined();
-    });
+        report(outcome, { testId: 'other' });
 
+        expect(outcome.includes('foo')).toBe(true);
+        expect(outcome.includes('other')).toBe(false);
+        expect(outcome.finish().map(({ test }) => test.testId)).toEqual(['foo']);
+    });
+});
+
+describe('childIdOf', () => {
     it('gives each repeat run its own child', () => {
-        const outcome = makeOutcome([makeTestItem('foo')], { repeatEach: 2 });
+        const first = childIdOf(makeEvent({ testId: 'foo', repeatEachIndex: 0 }));
+        const second = childIdOf(makeEvent({ testId: 'foo', repeatEachIndex: 1 }));
 
-        const first = report(outcome, { testId: 'foo', repeatEachIndex: 0 });
-        const second = report(outcome, { testId: 'foo', repeatEachIndex: 1 });
-
-        expect(first!.childId).not.toBe(second!.childId);
-        expect(outcomeOf(outcome, 'foo').childIds).toEqual([first!.childId, second!.childId]);
+        expect(first).not.toBe(second);
     });
 
-    it('gives the same child to every retry of a test', () => {
-        const outcome = makeOutcome([makeTestItem('foo')]);
-
-        const first = report(outcome, { testId: 'foo', retries: 1, ok: false });
-        const retry = report(outcome, { testId: 'foo', retry: 1, retries: 1 });
-
-        expect(retry!.childId).toBe(first!.childId);
+    it('gives each project its own child', () => {
+        expect(childIdOf(makeEvent({ testId: 'foo', project: 'chrome' }))).not.toBe(
+            childIdOf(makeEvent({ testId: 'foo', project: 'firefox' })),
+        );
     });
 
-    it('settles a child only on its last attempt', () => {
-        const outcome = makeOutcome([makeTestItem('foo')]);
+    it('gives the same child to every retry and to the begin and end of an attempt', () => {
+        const first = childIdOf(makeEvent({ testId: 'foo', type: 'begin' }));
+        const retry = childIdOf(makeEvent({ testId: 'foo', retry: 1, retries: 1 }));
 
-        const failedAttempt = report(outcome, { testId: 'foo', retries: 1, ok: false });
-        const lastAttempt = report(outcome, { testId: 'foo', retry: 1, retries: 1, ok: false });
-
-        expect(failedAttempt!.settled).toBeUndefined();
-        expect(lastAttempt!.settled).toEqual({ ok: false });
+        expect(retry).toBe(first);
     });
 
-    it('settles a child as soon as an attempt passes', () => {
-        const outcome = makeOutcome([makeTestItem('foo')]);
+    it('gives a child to each of two tests with the same title in different entries', () => {
+        const first = childIdOf(makeEvent({ testId: 'a.spec.ts > step', title: 'step', titlePath: ['step'] }));
+        const second = childIdOf(makeEvent({ testId: 'b.spec.ts > step', title: 'step', titlePath: ['step'] }));
 
-        expect(report(outcome, { testId: 'foo', retries: 2 })!.settled).toEqual({ ok: true });
+        expect(first).not.toBe(second);
+    });
+
+    it('tells apart title paths that join to the same text', () => {
+        const first = childIdOf(makeEvent({ testId: 'flow', title: 'c', titlePath: ['flow', 'a > b', 'c'] }));
+        const second = childIdOf(makeEvent({ testId: 'flow', title: 'b > c', titlePath: ['flow', 'a', 'b > c'] }));
+
+        expect(first).not.toBe(second);
     });
 });
 
@@ -81,7 +84,6 @@ describe('BatchOutcome — unreported tests', () => {
             status: TestStatus.Failed,
             duration: 1234,
             unreported: true,
-            childIds: [],
         });
     });
 
@@ -178,19 +180,6 @@ describe('BatchOutcome — serial children with the same title', () => {
         report(outcome, { testId: flowId, title: 'b > c', titlePath: ['flow', 'a', 'b > c'] });
 
         expect(outcomeOf(outcome, flowId)).toMatchObject({ status: TestStatus.Passed, unreported: false });
-    });
-
-    it('gives a child to each of two tests with the same title in different files', () => {
-        const first = makeTestItem('a.spec.ts > step', { meta: { file: 'a.spec.ts' } });
-        const second = makeTestItem('b.spec.ts > step', { meta: { file: 'b.spec.ts' } });
-        const outcome = makeOutcome([first, second]);
-
-        const firstChild = report(outcome, { testId: first.testId, title: 'step', titlePath: ['step'] });
-        const secondChild = report(outcome, { testId: second.testId, title: 'step', titlePath: ['step'] });
-
-        expect(firstChild!.test).toBe(first);
-        expect(secondChild!.test).toBe(second);
-        expect(firstChild!.childId).not.toBe(secondChild!.childId);
     });
 
     it('keeps the result of a test apart from a serial child with the same title in the same file', () => {

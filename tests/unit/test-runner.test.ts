@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 function outcome(testId: string, status: TestStatus): BatchEntryOutcome {
-    return { test: makeTestItem(testId), status, duration: 100, unreported: false, childIds: [testId] };
+    return { test: makeTestItem(testId), status, duration: 100, unreported: false };
 }
 
 /** A runner whose collaborators record each step in `steps` */

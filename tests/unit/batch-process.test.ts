@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { BatchProcess } from '../../packages/core/src/runner/batch-process.js';
 import { BatchOutcome } from '../../packages/core/src/runner/batch-outcome.js';
-import { TestExecutionReporter } from '../../packages/core/src/runner/test-execution-reporter.js';
+import { TestExecutionReporter, type BatchProgress } from '../../packages/core/src/runner/test-execution-reporter.js';
 import type { PlaywrightCli } from '../../packages/core/src/helpers/playwright-cli.js';
 import type { Adapter } from '../../packages/core/src/adapters/adapter.js';
 import { EMPTY_TEST_HISTORY } from '../../packages/core/src/adapters/result-recording.js';
@@ -82,14 +82,8 @@ function makeBatchConfig({ repeatEach = 1, ...overrides }: ConfigOverrides & { r
 function makeBatchProcess() {
     const adapter = { recordTestResult: vi.fn().mockResolvedValue(undefined) } as unknown as Adapter;
     const reporter = new TestExecutionReporter();
-    const rows = {
-        batchStarted: vi.spyOn(reporter, 'batchStarted').mockImplementation(() => {}),
-        entryStarted: vi.spyOn(reporter, 'entryStarted').mockImplementation(() => {}),
-        childStarted: vi.spyOn(reporter, 'childStarted').mockImplementation(() => {}),
-        childSettled: vi.spyOn(reporter, 'childSettled').mockImplementation(() => {}),
-        entryFinished: vi.spyOn(reporter, 'entryFinished').mockImplementation(() => {}),
-        batchFinished: vi.spyOn(reporter, 'batchFinished').mockImplementation(() => {}),
-    };
+    const progress = { event: vi.fn<BatchProgress['event']>(), finish: vi.fn<BatchProgress['finish']>() };
+    const startProgress = vi.spyOn(reporter, 'startBatch').mockReturnValue(progress);
     const errors = vi.spyOn(reporter, 'error').mockImplementation(() => {});
     const batchProcess = new BatchProcess(
         {
@@ -102,7 +96,7 @@ function makeBatchProcess() {
         adapter,
         reporter,
     );
-    return { batchProcess, adapter, rows, errors };
+    return { batchProcess, adapter, startProgress, progress, errors };
 }
 
 interface BatchOptions {
@@ -223,58 +217,23 @@ describe('BatchProcess — Playwright invocation', () => {
 });
 
 describe('BatchProcess — progress', () => {
-    it('shows the batch, named by its number, and each of its entries', async () => {
+    it('shows the batch, named by its number, with its tests and the run projects', async () => {
         const tests = [makeTestItem('foo'), makeTestItem('bar')];
+        const config = makeBatchConfig();
 
-        const { rows } = await runBatch(tests);
+        const { startProgress } = await runBatch(tests, { config });
 
-        expect(rows.batchStarted).toHaveBeenCalledExactlyOnceWith('Batch 3');
-        expect(rows.entryStarted.mock.calls).toEqual([
-            ['Batch 3', tests[0]],
-            ['Batch 3', tests[1]],
-        ]);
+        expect(startProgress).toHaveBeenCalledExactlyOnceWith('Batch 3', tests, config.projects);
     });
 
-    it('shows a child for each repeat run, numbering the repeats', async () => {
-        const lines = [
-            ...reported({ testId: 'foo', repeatEachIndex: 0 }),
-            ...reported({ testId: 'foo', repeatEachIndex: 1 }),
-        ];
+    it('shows every event of the batch tests', async () => {
+        const lines = [...reported({ testId: 'foo' }), ...reported({ testId: 'bar', ok: false })];
 
-        const { rows } = await runBatch([makeTestItem('foo')], {
-            config: makeBatchConfig({ repeatEach: 2 }),
+        const { progress } = await runBatch([makeTestItem('foo'), makeTestItem('bar')], {
             playwright: makePlaywrightCli({ lines }),
         });
 
-        const displayNames = rows.childStarted.mock.calls.map(([_test, _childId, displayName]) => displayName);
-        expect(displayNames).toEqual([expect.stringContaining('(1/2)'), expect.stringContaining('(2/2)')]);
-    });
-
-    it('starts a retry as the same child, naming the retry', async () => {
-        const lines = [
-            ...reported({ testId: 'foo', retries: 1, ok: false }),
-            ...reported({ testId: 'foo', retry: 1, retries: 1 }),
-        ];
-
-        const { rows } = await runBatch([makeTestItem('foo')], { playwright: makePlaywrightCli({ lines }) });
-
-        const [[, firstChildId], [, retryChildId, retryName]] = rows.childStarted.mock.calls;
-        expect(retryChildId).toBe(firstChildId);
-        expect(retryName).toContain('(retry: 1)');
-        expect(rows.childSettled).toHaveBeenCalledExactlyOnceWith(expect.anything(), firstChildId, true);
-    });
-
-    it('settles a child on its last attempt', async () => {
-        const { rows } = await runBatch([makeTestItem('foo')], {
-            playwright: makePlaywrightCli({ lines: reported({ testId: 'foo', ok: false }) }),
-        });
-
-        const [[, childId]] = rows.childStarted.mock.calls;
-        expect(rows.childSettled).toHaveBeenCalledExactlyOnceWith(
-            expect.objectContaining({ testId: 'foo' }),
-            childId,
-            false,
-        );
+        expect(progress.event.mock.calls).toEqual(lines.map((line) => [JSON.parse(line)]));
     });
 
     it('reports a line it cannot parse and an event of a test outside the batch', async () => {
@@ -284,10 +243,13 @@ describe('BatchProcess — progress', () => {
             ...reported({ testId: 'foo' }),
         ];
 
-        const { errors } = await runBatch([makeTestItem('foo')], { playwright: makePlaywrightCli({ lines }) });
+        const { errors, progress } = await runBatch([makeTestItem('foo')], {
+            playwright: makePlaywrightCli({ lines }),
+        });
 
         expect(errors).toHaveBeenCalledWith('Failed to parse test report event');
         expect(errors).toHaveBeenCalledWith(expect.stringContaining('other'));
+        expect(progress.event.mock.calls.map(([event]) => event.test.testId)).toEqual(['foo', 'foo']);
     });
 
     it('reports a line that is not an event and goes on with the batch', async () => {
@@ -307,7 +269,7 @@ describe('BatchProcess — results', () => {
         const failed = makeTestItem('failed');
         const lines = [...reported({ testId: 'passed' }), ...reported({ testId: 'failed', ok: false })];
 
-        const { result, adapter, rows } = await runBatch([passed, failed], {
+        const { result, adapter, progress } = await runBatch([passed, failed], {
             playwright: makePlaywrightCli({ lines, exitCode: 1 }),
         });
 
@@ -325,9 +287,7 @@ describe('BatchProcess — results', () => {
                 expect.objectContaining({ test: failed, status: TestStatus.Failed }),
             ],
         });
-        expect(rows.entryFinished).toHaveBeenCalledWith(passed, true);
-        expect(rows.entryFinished).toHaveBeenCalledWith(failed, false);
-        expect(rows.batchFinished).toHaveBeenCalledExactlyOnceWith('Batch 3', true);
+        expect(progress.finish).toHaveBeenCalledExactlyOnceWith(true, result.outcomes);
     });
 
     it('saves a test that did not report every run as failed, logging the exit code', async () => {
@@ -335,7 +295,7 @@ describe('BatchProcess — results', () => {
         // Repeat 0 is still running and repeat 1 never starts when Playwright exits
         const lines = [JSON.stringify(makeEvent({ testId: 'partial', type: 'begin' }))];
 
-        const { result, adapter, rows, errors } = await runBatch([test], {
+        const { result, adapter, progress, errors } = await runBatch([test], {
             config: makeBatchConfig({ repeatEach: 2 }),
             playwright: makePlaywrightCli({ lines, exitCode: 137 }),
         });
@@ -343,10 +303,7 @@ describe('BatchProcess — results', () => {
         expect(savedResult(adapter)).toEqual({ test, report: expect.objectContaining({ status: TestStatus.Failed }) });
         expect(result).toEqual({ outcomes: [expect.objectContaining({ unreported: true })] });
         expect(errors).toHaveBeenCalledWith(expect.stringMatching(/partial.*code 137/));
-        const [[, childId]] = rows.childStarted.mock.calls;
-        expect(rows.childSettled).toHaveBeenCalledExactlyOnceWith(test, childId, false);
-        expect(rows.entryFinished).toHaveBeenCalledExactlyOnceWith(test, false);
-        expect(rows.batchFinished).toHaveBeenCalledExactlyOnceWith('Batch 3', false);
+        expect(progress.finish).toHaveBeenCalledExactlyOnceWith(false, result.outcomes);
     });
 
     it('waits for every save, returns only the saved outcomes and the save error', async () => {
@@ -356,7 +313,7 @@ describe('BatchProcess — results', () => {
         const slowSave = deferred();
         const lines = [...reported({ testId: 'lost' }), ...reported({ testId: 'saved' })];
 
-        const { result, rows } = startBatch([lost, saved], {
+        const { result, progress } = startBatch([lost, saved], {
             playwright: makePlaywrightCli({ lines }),
             setup: ({ adapter }) => {
                 vi.mocked(adapter.recordTestResult).mockImplementation((_runId, test) =>
@@ -365,12 +322,11 @@ describe('BatchProcess — results', () => {
             },
         });
         await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(rows.batchFinished).not.toHaveBeenCalled();
+        expect(progress.finish).not.toHaveBeenCalled();
         slowSave.resolve();
 
         expect(await result).toEqual({ outcomes: [expect.objectContaining({ test: saved })], error: saveError });
-        expect(rows.entryFinished).toHaveBeenCalledExactlyOnceWith(saved, true);
-        expect(rows.batchFinished).toHaveBeenCalledExactlyOnceWith('Batch 3', false);
+        expect(progress.finish).toHaveBeenCalledExactlyOnceWith(false, [expect.objectContaining({ test: saved })]);
     });
 
     it('fails the batch and returns the error when the outcome cannot be decided', async () => {
@@ -379,15 +335,15 @@ describe('BatchProcess — results', () => {
             throw finishError;
         });
 
-        const { result, adapter, rows } = await runBatch([makeTestItem('foo')]);
+        const { result, adapter, progress } = await runBatch([makeTestItem('foo')]);
 
         expect(result).toEqual({ outcomes: [], error: finishError });
         expect(adapter.recordTestResult).not.toHaveBeenCalled();
-        expect(rows.batchFinished).toHaveBeenCalledExactlyOnceWith('Batch 3', false);
+        expect(progress.finish).toHaveBeenCalledExactlyOnceWith(false, []);
     });
 
     it('returns the error without running Playwright when a test names a project the run does not have', async () => {
-        const { result, runs, adapter, rows } = await runBatch([
+        const { result, runs, adapter, startProgress } = await runBatch([
             makeTestItem('foo', { meta: { projects: ['webkit'] } }),
         ]);
 
@@ -397,23 +353,7 @@ describe('BatchProcess — results', () => {
         });
         expect(runs).toEqual([]);
         expect(adapter.recordTestResult).not.toHaveBeenCalled();
-        expect(rows.batchStarted).not.toHaveBeenCalled();
-    });
-
-    it('returns the error without running Playwright when the batch cannot be shown', async () => {
-        const error = new Error('cannot render');
-
-        const { result, runs, adapter } = await runBatch([makeTestItem('foo')], {
-            setup: ({ rows }) => {
-                rows.entryStarted.mockImplementation(() => {
-                    throw error;
-                });
-            },
-        });
-
-        expect(result).toEqual({ outcomes: [], error });
-        expect(runs).toEqual([]);
-        expect(adapter.recordTestResult).not.toHaveBeenCalled();
+        expect(startProgress).not.toHaveBeenCalled();
     });
 
     it('saves a test that did not report as failed, logging that the shard was interrupted', async () => {
@@ -436,14 +376,14 @@ describe('BatchProcess — failures to start', () => {
     it('saves the tests as failed and returns the error when Playwright does not start, logging it', async () => {
         const error = new Error('spawn failed');
 
-        const { result, run, adapter, rows, errors } = await runBatch([makeTestItem('foo')], {
+        const { result, run, adapter, progress, errors } = await runBatch([makeTestItem('foo')], {
             playwright: makePlaywrightCli({ error }),
         });
 
         expect(savedResult(adapter).report).toEqual(expect.objectContaining({ status: TestStatus.Failed }));
         expect(result).toEqual({ outcomes: [expect.objectContaining({ status: TestStatus.Failed })], error });
         expect(errors).toHaveBeenCalledWith(expect.stringMatching(/foo did not run.*spawn failed/));
-        expect(rows.batchFinished).toHaveBeenCalledExactlyOnceWith('Batch 3', false);
+        expect(progress.finish).toHaveBeenCalledExactlyOnceWith(false, result.outcomes);
         expect(existsSync(run.args[1])).toBe(false);
     });
 
@@ -473,7 +413,7 @@ describe('BatchProcess — failures to start', () => {
     it('returns the save error when Playwright does not start and a result cannot be saved', async () => {
         const saveError = new Error('storage down');
 
-        const { result, rows } = await runBatch([makeTestItem('foo')], {
+        const { result, progress } = await runBatch([makeTestItem('foo')], {
             playwright: makePlaywrightCli({ error: new Error('spawn failed') }),
             setup: ({ adapter }) => {
                 vi.mocked(adapter.recordTestResult).mockRejectedValue(saveError);
@@ -481,7 +421,7 @@ describe('BatchProcess — failures to start', () => {
         });
 
         expect(result.error).toBe(saveError);
-        expect(rows.batchFinished).toHaveBeenCalledExactlyOnceWith('Batch 3', false);
+        expect(progress.finish).toHaveBeenCalledExactlyOnceWith(false, []);
     });
 
     it('returns the result when the test list cannot be removed, and removes the file on exit', async () => {
