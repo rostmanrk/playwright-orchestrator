@@ -1,5 +1,4 @@
-import { rm, writeFile } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import * as uuid from 'uuid';
@@ -10,7 +9,7 @@ import { SYMBOLS } from '../symbols.js';
 import type { PlaywrightCli } from '../helpers/playwright-cli.js';
 import type { Adapter } from '../adapters/adapter.js';
 import { recordResult } from '../adapters/result-recording.js';
-import { registerOnExit } from '../helpers/register-on-exit.js';
+import { trackTempFile } from '../helpers/temp-files.js';
 import { buildTestList, canSelectWithTestList } from '../helpers/test-list.js';
 import { makeGrepPatterns } from '../helpers/regex.js';
 import { toError } from '../helpers/error.js';
@@ -39,20 +38,11 @@ interface RunningBatch {
 
 @injectable()
 export class BatchProcess {
-    private readonly testListFiles = new Set<string>();
-
     constructor(
         @inject(SYMBOLS.RunContext) private readonly runContext: TestRunContext,
         @inject(SYMBOLS.Adapter) private readonly adapter: Adapter,
         @inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter,
-    ) {
-        registerOnExit(() => {
-            for (const file of this.testListFiles) {
-                rmSync(file, { force: true });
-            }
-            this.testListFiles.clear();
-        });
-    }
+    ) {}
 
     /**
      * Runs the batch in one Playwright process, decides each test's status from its events and records it.
@@ -74,7 +64,7 @@ export class BatchProcess {
         const batchId = uuid.v7();
         const batchArtifact = path.relative(process.cwd(), `${this.runContext.outputFolder}/${batchId}.zip`);
         const testListFile = path.join(tmpdir(), `playwright-orchestrator-${batchId}.test-list.txt`);
-        this.testListFiles.add(testListFile);
+        const trackedTestList = trackTempFile(testListFile);
         let exitCode: number | null;
         try {
             const selection = await this.selectTests(tests, testListFile, playwright);
@@ -92,11 +82,7 @@ export class BatchProcess {
             // The test list could not be written or Playwright did not start: save the batch's tests as failed
             return await this.finish(batch, { exitCode: null, startError: toError(error) });
         } finally {
-            // A file left behind is removed again on exit
-            await rm(testListFile, { force: true }).then(
-                () => this.testListFiles.delete(testListFile),
-                () => {},
-            );
+            await trackedTestList.remove().catch(() => {});
         }
         return this.finish(batch, { exitCode, interrupted: exitCode === null && signal.aborted });
     }

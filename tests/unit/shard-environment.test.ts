@@ -13,7 +13,6 @@ import { loadPlaywrightConfig, type PlaywrightConfig } from '../../packages/core
 import type { PlaywrightCli } from '../../packages/core/src/helpers/playwright-cli.js';
 import { makeConfig } from '../utils/factories.js';
 
-vi.mock('../../packages/core/src/helpers/register-on-exit.js', () => ({ registerOnExit: vi.fn() }));
 vi.mock('../../packages/core/src/helpers/playwright-config.js', () => ({ loadPlaywrightConfig: vi.fn() }));
 
 const playwrightConfig: PlaywrightConfig = {

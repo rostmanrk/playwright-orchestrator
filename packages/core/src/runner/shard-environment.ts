@@ -1,5 +1,4 @@
-import { rm, writeFile } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as uuid from 'uuid';
 import { inject, injectable } from 'inversify';
@@ -7,7 +6,7 @@ import type { TestRunConfig } from '../types/adapters.js';
 import { SYMBOLS } from '../symbols.js';
 import { loadPlaywrightConfig } from '../helpers/playwright-config.js';
 import type { PlaywrightCli } from '../helpers/playwright-cli.js';
-import { registerOnExit } from '../helpers/register-on-exit.js';
+import { trackTempFile } from '../helpers/temp-files.js';
 import { toError } from '../helpers/error.js';
 import { BrowserManager } from './browser-manager.js';
 import { WebServerManager } from './web-server-manager.js';
@@ -24,8 +23,6 @@ export interface Environment {
 
 @injectable()
 export class ShardEnvironment {
-    private readonly tempConfigFiles = new Set<string>();
-
     constructor(
         @inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter,
         @inject(SYMBOLS.BrowserManager) private readonly browserManager: BrowserManager,
@@ -33,14 +30,7 @@ export class ShardEnvironment {
         @inject(SYMBOLS.GlobalSetupManager) private readonly globalSetupManager: GlobalSetupManager,
         @inject(SYMBOLS.SetupProjectManager) private readonly setupProjectManager: SetupProjectManager,
         @inject(SYMBOLS.PlaywrightCli) private readonly playwrightCli: PlaywrightCli,
-    ) {
-        registerOnExit(() => {
-            for (const file of this.tempConfigFiles) {
-                rmSync(file, { force: true });
-            }
-            this.tempConfigFiles.clear();
-        });
-    }
+    ) {}
 
     /**
      * Starts the environment, runs `body` in it, then tears down whatever started, even when a step fails.
@@ -116,14 +106,13 @@ for (const project of config?.projects ?? []) {
 export default config;`;
 
         const tempFile = path.join(path.dirname(path.resolve(file)), `.playwright-${uuid.v7()}.config.tmp.ts`);
-        this.tempConfigFiles.add(tempFile);
+        const trackedTempFile = trackTempFile(tempFile);
         const ready = writeFile(tempFile, content).then(() => tempFile);
         return {
             ready,
             stop: async () => {
                 await ready.catch(() => {});
-                await rm(tempFile, { force: true });
-                this.tempConfigFiles.delete(tempFile);
+                await trackedTempFile.remove();
             },
         };
     }
