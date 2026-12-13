@@ -7,6 +7,7 @@ import { TestRunContext } from '../types/adapters.js';
 import { SYMBOLS } from '../symbols.js';
 import { WebServerManager } from '../runner/web-server-manager.js';
 import { GlobalSetupManager } from '../runner/global-setup-manager.js';
+import { SetupProjectManager } from '../runner/setup-project-manager.js';
 import { BrowserManager } from '../runner/browser-manager.js';
 import { TestExecutionReporter } from '../runner/test-execution-reporter.js';
 import { NodePlaywrightCli, type PlaywrightCli } from '../helpers/playwright-cli.js';
@@ -83,6 +84,7 @@ function registerServices(container: Container) {
     container.bind(SYMBOLS.BrowserManager).to(BrowserManager).inSingletonScope();
     container.bind(SYMBOLS.WebServerManager).to(WebServerManager).inSingletonScope();
     container.bind(SYMBOLS.GlobalSetupManager).to(GlobalSetupManager).inSingletonScope();
+    container.bind(SYMBOLS.SetupProjectManager).to(SetupProjectManager).inSingletonScope();
     container.bind<PlaywrightCli>(SYMBOLS.PlaywrightCli).to(NodePlaywrightCli).inSingletonScope();
     container.bind<BatchProcess>(SYMBOLS.BatchProcess).to(BatchProcess).inSingletonScope();
     container.bind<ShardEnvironment>(SYMBOLS.ShardEnvironment).to(ShardEnvironment).inSingletonScope();

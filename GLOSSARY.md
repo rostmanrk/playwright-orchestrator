@@ -14,4 +14,4 @@
 
 **Result recording**: applying one test result to the test history, which gives the new EMA, the trimmed history and the test's report row. Core does it in [result-recording.ts](packages/core/src/adapters/result-recording.ts); an adapter only loads and stores the test history atomically.
 
-**Shard environment**: what a shard's batches run against: the loaded Playwright config, browser servers, web servers, the temporary config and global setup. It is started before the first batch and torn down after the last, and gives the batches a Playwright that runs with the temporary config. Core runs it in [shard-environment.ts](packages/core/src/runner/shard-environment.ts).
+**Shard environment**: what a shard's batches run against: the loaded Playwright config, browser servers, web servers, the temporary config, global setup and setup projects. It is started before the first batch and torn down after the last, and gives the batches a Playwright that runs with the temporary config. Each part starts with a stop that is safe in any state, and the environment stops them in reverse. Core runs it in [shard-environment.ts](packages/core/src/runner/shard-environment.ts).
