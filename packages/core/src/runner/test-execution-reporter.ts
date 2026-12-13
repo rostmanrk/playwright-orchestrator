@@ -11,16 +11,16 @@ import { childIdOf, entryPassed, type BatchEntryOutcome } from './batch-outcome.
 const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 const IS_TTY = process.stdout.isTTY === true;
 
-interface SubTestState {
+interface ChildState {
     startTime: number;
     endTime?: number;
     ok?: boolean;
     displayName: string;
 }
 
-interface GroupState {
+interface EntryState {
     test: TestItem;
-    subTests: Map<string, SubTestState>;
+    children: Map<string, ChildState>;
     accumulatedMs: number;
     resumedAt: number | null;
     endTime?: number;
@@ -30,7 +30,7 @@ interface GroupState {
 interface BatchState {
     name: string;
     startTime: number;
-    groups: Map<string, GroupState>; // testId -> state
+    entries: Map<string, EntryState>; // testId -> state
     repeatEachByProject: Map<string, number>;
 }
 
@@ -61,8 +61,8 @@ export class TestExecutionReporter {
         const batch: BatchState = {
             name,
             startTime: Date.now(),
-            groups: new Map(
-                tests.map((test) => [test.testId, { test, subTests: new Map(), accumulatedMs: 0, resumedAt: null }]),
+            entries: new Map(
+                tests.map((test) => [test.testId, { test, children: new Map(), accumulatedMs: 0, resumedAt: null }]),
             ),
             repeatEachByProject: new Map(projects.map((project) => [project.name, project.repeatEach])),
         };
@@ -78,53 +78,53 @@ export class TestExecutionReporter {
     }
 
     private showEvent(batch: BatchState, event: TestReportEvent) {
-        const group = batch.groups.get(event.test.testId);
-        if (!group) return;
+        const entry = batch.entries.get(event.test.testId);
+        if (!entry) return;
         const { ok, retries } = event.test;
         if (event.type === 'begin') {
-            this.childStarted(group, childIdOf(event), displayName(batch, event, group.test));
+            this.childStarted(entry, childIdOf(event), displayName(batch, event, entry.test));
         } else if (event.type === 'end' && (ok || retries === event.result.retry)) {
-            this.childSettled(group, childIdOf(event), ok);
+            this.childSettled(entry, childIdOf(event), ok);
         }
     }
 
     /** Adds the child, or renames it when it starts again for a retry */
-    private childStarted(group: GroupState, childId: string, displayName: string) {
-        const child = group.subTests.get(childId);
+    private childStarted(entry: EntryState, childId: string, displayName: string) {
+        const child = entry.children.get(childId);
         if (child) {
             child.displayName = displayName;
         } else {
-            if (this.countRunning(group) === 0) {
-                group.resumedAt = Date.now();
+            if (this.countRunning(entry) === 0) {
+                entry.resumedAt = Date.now();
             }
-            group.subTests.set(childId, { startTime: Date.now(), displayName });
+            entry.children.set(childId, { startTime: Date.now(), displayName });
         }
     }
 
     /** Ignored for a child that already settled */
-    private childSettled(group: GroupState, childId: string, ok: boolean) {
-        const child = group.subTests.get(childId);
+    private childSettled(entry: EntryState, childId: string, ok: boolean) {
+        const child = entry.children.get(childId);
         if (!child || child.endTime !== undefined) return;
         child.endTime = Date.now();
         child.ok = ok;
-        if (this.countRunning(group) === 0 && group.resumedAt !== null) {
-            group.accumulatedMs += Date.now() - group.resumedAt;
-            group.resumedAt = null;
+        if (this.countRunning(entry) === 0 && entry.resumedAt !== null) {
+            entry.accumulatedMs += Date.now() - entry.resumedAt;
+            entry.resumedAt = null;
         }
     }
 
     private finishBatch(batch: BatchState, ok: boolean, outcomes: BatchEntryOutcome[]) {
         if (!this.runningBatches.has(batch)) return;
-        for (const group of batch.groups.values()) {
-            for (const childId of group.subTests.keys()) {
-                this.childSettled(group, childId, false);
+        for (const entry of batch.entries.values()) {
+            for (const childId of entry.children.keys()) {
+                this.childSettled(entry, childId, false);
             }
         }
         for (const outcome of outcomes) {
-            const group = batch.groups.get(outcome.test.testId);
-            if (!group) continue;
-            group.endTime = Date.now();
-            group.ok = entryPassed(outcome);
+            const entry = batch.entries.get(outcome.test.testId);
+            if (!entry) continue;
+            entry.endTime = Date.now();
+            entry.ok = entryPassed(outcome);
         }
         this.persistAndRemoveBatch(batch, ok ? chalk.green('✓') : chalk.red('✗'));
     }
@@ -135,32 +135,32 @@ export class TestExecutionReporter {
         if (IS_TTY) logUpdate(this.renderLines());
     }
 
-    private countRunning(group: GroupState): number {
-        let n = 0;
-        for (const sub of group.subTests.values()) {
-            if (sub.endTime === undefined) n++;
+    private countRunning(entry: EntryState): number {
+        let runningChildren = 0;
+        for (const child of entry.children.values()) {
+            if (child.endTime === undefined) runningChildren++;
         }
-        return n;
+        return runningChildren;
     }
 
     private persistAndRemoveBatch(batch: BatchState, batchIcon: string) {
         const elapsed = formatElapsed(Date.now() - batch.startTime);
         this.runningBatches.delete(batch);
         const lines = [`${batchIcon} ${batch.name} — ${elapsed}`];
-        for (const [groupId, group] of batch.groups) {
-            const groupIcon = group.ok ? chalk.green('✓') : chalk.red('✗');
-            lines.push(`  └─ ${groupIcon} ${groupId} — ${formatElapsed(this.getGroupElapsed(group))}`);
-            for (const [, sub] of group.subTests) {
-                const subIcon = sub.ok ? chalk.green('✓') : chalk.red('✗');
-                const subElapsed = sub.endTime !== undefined ? formatElapsed(sub.endTime - sub.startTime) : '?';
-                lines.push(`       └─ ${subIcon} ${sub.displayName} — ${subElapsed}`);
+        for (const [testId, entry] of batch.entries) {
+            const entryIcon = entry.ok ? chalk.green('✓') : chalk.red('✗');
+            lines.push(`  └─ ${entryIcon} ${testId} — ${formatElapsed(this.getEntryElapsed(entry))}`);
+            for (const [, child] of entry.children) {
+                const childIcon = child.ok ? chalk.green('✓') : chalk.red('✗');
+                const childElapsed = child.endTime !== undefined ? formatElapsed(child.endTime - child.startTime) : '?';
+                lines.push(`       └─ ${childIcon} ${child.displayName} — ${childElapsed}`);
             }
         }
         this.persistLine(lines.join('\n'));
     }
 
-    private getGroupElapsed(group: GroupState): number {
-        return group.accumulatedMs + (group.resumedAt !== null ? Date.now() - group.resumedAt : 0);
+    private getEntryElapsed(entry: EntryState): number {
+        return entry.accumulatedMs + (entry.resumedAt !== null ? Date.now() - entry.resumedAt : 0);
     }
 
     private finishLoading(message: string) {
@@ -228,23 +228,23 @@ export class TestExecutionReporter {
             const batchElapsed = formatElapsed(Date.now() - batch.startTime);
             lines.push(`${tick} ${batch.name} — ${batchElapsed}`);
 
-            for (const [groupId, group] of batch.groups) {
-                const groupElapsed = formatElapsed(this.getGroupElapsed(group));
-                if (group.endTime !== undefined) {
-                    const groupIcon = group.ok ? chalk.green('✓') : chalk.red('✗');
-                    lines.push(`  └─ ${groupIcon} ${groupId} — ${groupElapsed}`);
+            for (const [testId, entry] of batch.entries) {
+                const entryElapsed = formatElapsed(this.getEntryElapsed(entry));
+                if (entry.endTime !== undefined) {
+                    const entryIcon = entry.ok ? chalk.green('✓') : chalk.red('✗');
+                    lines.push(`  └─ ${entryIcon} ${testId} — ${entryElapsed}`);
                 } else {
-                    lines.push(`  └─ ${tick} ${groupId} — ${groupElapsed}`);
+                    lines.push(`  └─ ${tick} ${testId} — ${entryElapsed}`);
                 }
-                for (const [, sub] of group.subTests) {
-                    if (sub.endTime !== undefined) {
-                        const icon = sub.ok ? chalk.green('✓') : chalk.red('✗');
+                for (const [, child] of entry.children) {
+                    if (child.endTime !== undefined) {
+                        const icon = child.ok ? chalk.green('✓') : chalk.red('✗');
                         lines.push(
-                            `       └─ ${icon} ${sub.displayName} — ${formatElapsed(sub.endTime - sub.startTime)}`,
+                            `       └─ ${icon} ${child.displayName} — ${formatElapsed(child.endTime - child.startTime)}`,
                         );
                     } else {
                         lines.push(
-                            `       └─ ${tick} ${sub.displayName} — ${formatElapsed(Date.now() - sub.startTime)}`,
+                            `       └─ ${tick} ${child.displayName} — ${formatElapsed(Date.now() - child.startTime)}`,
                         );
                     }
                 }

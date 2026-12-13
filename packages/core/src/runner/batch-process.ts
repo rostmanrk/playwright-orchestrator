@@ -57,7 +57,7 @@ export class BatchProcess {
     /**
      * Runs the batch in one Playwright process, decides each test's status from its events and records it.
      * Never rejects: a batch that cannot start, run or save resolves with `error`. When the batch outcome cannot
-     * be built or the batch cannot be shown, Playwright is not started, no result is saved and the tests stay claimed.
+     * be built, Playwright is not started, no result is saved and the tests stay claimed.
      */
     async run(
         tests: TestItem[],
