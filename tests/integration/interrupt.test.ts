@@ -1,7 +1,6 @@
 import { describe, it, expect, afterAll, beforeAll, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { RunStatus, TestStatus } from '../../packages/core/src/types/test-info.js';
@@ -37,8 +36,11 @@ describe.each([
             { env: { ...process.env, INTERRUPT_MARKER: marker }, stdio: 'ignore' },
         );
         const exited = new Promise<number | null>((resolve) => run.on('close', resolve));
-        await vi.waitFor(() => expect(existsSync(marker)).toBe(true), { timeout: 30_000, interval: 100 });
-        const { worker, runner } = await readJson<{ worker: number; runner: number }>(marker);
+        // The marker can be read while it is still being written
+        const { worker, runner } = await vi.waitFor(() => readJson<{ worker: number; runner: number }>(marker), {
+            timeout: 30_000,
+            interval: 100,
+        });
 
         run.kill(signal);
 
