@@ -2,17 +2,6 @@ import type { TestItem } from '../types/adapters.js';
 import type { TestInfoResult, TestReportEvent } from '../types/reporter.js';
 import { type Project, TestStatus } from '../types/test-info.js';
 
-export interface BatchChild {
-    test: TestItem;
-    /** One Playwright test of the entry, in one project and repeat; the same for each of its retries */
-    childId: string;
-}
-
-export interface BatchChildEnd extends BatchChild {
-    /** Set on the child's last attempt: one that passed, or the last retry */
-    settled?: { ok: boolean };
-}
-
 export interface BatchEntryOutcome {
     test: TestItem;
     status: TestStatus;
@@ -20,7 +9,6 @@ export interface BatchEntryOutcome {
     duration: number;
     /** Fewer runs reported than expected (docs/decisions/0004) */
     unreported: boolean;
-    childIds: string[];
 }
 
 export function entryPassed({ status }: BatchEntryOutcome): boolean {
@@ -38,7 +26,12 @@ interface BatchEntry {
     test: TestItem;
     expectedRunCount: number;
     results: TestInfoResult[];
-    childIds: Set<string>;
+}
+
+/** One Playwright test of an entry, in one project and repeat; the same for each of its retries */
+export function childIdOf({ test: { testId, repeatEachIndex, titlePath }, project }: TestReportEvent): string {
+    // An array, since titles may contain the ' > ' used to join them for display
+    return JSON.stringify([testId, project, repeatEachIndex, ...titlePath]);
 }
 
 /** Decides the status of each entry in a batch from Playwright's events (docs/architecture/test-status.md) */
@@ -57,32 +50,29 @@ export class BatchOutcome {
                 }
                 return count + childCount * repeatEach;
             }, 0);
-            this.entries.set(test.testId, { test, expectedRunCount, results: [], childIds: new Set() });
+            this.entries.set(test.testId, { test, expectedRunCount, results: [] });
         }
     }
 
-    /** `undefined` when the event's test is not in the batch */
-    begin(event: TestReportEvent): BatchChild | undefined {
-        return this.child(event)?.child;
+    includes(testId: string): boolean {
+        return this.entries.has(testId);
     }
 
-    /** `undefined` when the event's test is not in the batch */
-    end(event: TestReportEvent): BatchChildEnd | undefined {
-        const found = this.child(event);
-        if (!found) return undefined;
-        const { entry, child } = found;
+    /** Records the result of an `end` event; ignores a test outside the batch */
+    end(event: TestReportEvent): void {
+        const entry = this.entries.get(event.test.testId);
+        if (!entry) return;
         const {
-            test: { ok, retries, repeatEachIndex },
+            test: { ok, repeatEachIndex },
             result: { duration, status, retry, error },
             project,
         } = event;
-        entry.results.push({ duration, status, retry, error, ok, repeatEachIndex, project, childId: child.childId });
-        return ok || retries === retry ? { ...child, settled: { ok } } : child;
+        entry.results.push({ duration, status, retry, error, ok, repeatEachIndex, project, childId: childIdOf(event) });
     }
 
     /** Final once Playwright has exited (docs/decisions/0003) */
     finish(): BatchEntryOutcome[] {
-        return [...this.entries.values()].map(({ test, expectedRunCount, results, childIds }) => {
+        return [...this.entries.values()].map(({ test, expectedRunCount, results }) => {
             const reportedRuns = new Set(results.map((result) => result.childId)).size;
             const unreported = reportedRuns < expectedRunCount;
             const duration = results.length > 0 ? results.reduce((sum, result) => sum + result.duration, 0) : test.ema;
@@ -91,20 +81,8 @@ export class BatchOutcome {
                 status: unreported ? TestStatus.Failed : computeStatus(results),
                 duration,
                 unreported,
-                childIds: [...childIds],
             };
         });
-    }
-
-    /** Registers the event's child with its entry */
-    private child(event: TestReportEvent): { entry: BatchEntry; child: BatchChild } | undefined {
-        const entry = this.entries.get(event.test.testId);
-        if (!entry) return undefined;
-        const { titlePath, repeatEachIndex } = event.test;
-        // An array, since titles may contain the ' > ' used to join them for display
-        const childId = JSON.stringify([entry.test.testId, event.project, repeatEachIndex, ...titlePath]);
-        entry.childIds.add(childId);
-        return { entry, child: { test: entry.test, childId } };
     }
 }
 

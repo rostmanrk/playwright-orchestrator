@@ -33,7 +33,7 @@ The reporter reports `ok` as `result.status !== 'interrupted' && test.ok()`, bec
 
 Looking at every child, and not only the last event, is what makes skipped members of a serial group count: their last result is "ok" but the member that failed before them also has a last result, which is not ok.
 
-The batch process also uses the results to show progress, but status shown during the run is for display. The saved status is decided after Playwright exits. Tests that did not report all of their results are handled in [0004](0004-missing-results-saved-as-failed.md).
+The batch progress shows the events while the run goes on, but status shown during the run is for display. The saved status is decided after Playwright exits. Tests that did not report all of their results are handled in [0004](0004-missing-results-saved-as-failed.md).
 
 ## Consequences
 

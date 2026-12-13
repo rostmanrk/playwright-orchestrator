@@ -1,9 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished, type MockInstance } from 'vitest';
-import { TestExecutionReporter } from '../../packages/core/src/runner/test-execution-reporter.js';
+import { TestExecutionReporter, type BatchProgress } from '../../packages/core/src/runner/test-execution-reporter.js';
+import { childIdOf, type BatchEntryOutcome } from '../../packages/core/src/runner/batch-outcome.js';
+import type { TestItem } from '../../packages/core/src/types/adapters.js';
 import { TestStatus } from '../../packages/core/src/types/test-info.js';
-import { makeTestItem } from '../utils/factories.js';
+import { type EventOptions, makeEvent, makeProject, makeTestItem } from '../utils/factories.js';
 
-describe('TestExecutionReporter groups', () => {
+function outcomeOf(test: TestItem, status: TestStatus): BatchEntryOutcome {
+    return { test, status, duration: 1, unreported: false };
+}
+
+describe('TestExecutionReporter batch progress', () => {
     let reporter: TestExecutionReporter;
     let consoleSpy: MockInstance<typeof console.log>;
 
@@ -12,6 +18,18 @@ describe('TestExecutionReporter groups', () => {
         return consoleSpy.mock.calls
             .map(([message]) => message as unknown)
             .filter((message): message is string => typeof message === 'string' && message.includes(batchName));
+    }
+
+    function startBatch(tests: TestItem[], { repeatEach = 1 } = {}): BatchProgress {
+        return reporter.startBatch('Batch 1', tests, [makeProject('chrome', { repeatEach })]);
+    }
+
+    function begin(progress: BatchProgress, options: Omit<EventOptions, 'type'>) {
+        progress.event(makeEvent({ ...options, type: 'begin' }));
+    }
+
+    function end(progress: BatchProgress, options: Omit<EventOptions, 'type'>) {
+        progress.event(makeEvent({ ...options, type: 'end' }));
     }
 
     beforeEach(() => {
@@ -25,153 +43,141 @@ describe('TestExecutionReporter groups', () => {
         vi.useRealTimers();
     });
 
-    it('childStarted throws if the entry does not exist', () => {
-        const test = makeTestItem('a');
-        expect(() => reporter.childStarted(test, 'sub-1', 'sub-1')).toThrow(`Unknown group: ${test.testId}`);
-    });
-
-    it('batch persists as multi-line block with all groups and subtests', () => {
+    it('persists the batch as a block with its entries and children', () => {
         const test = makeTestItem('checkout');
+        const progress = startBatch([test]);
 
-        reporter.batchStarted('Batch 1');
-        reporter.entryStarted('Batch 1', test);
-        reporter.childStarted(test, 'sub-1', 'sub-1');
+        begin(progress, { testId: 'checkout', title: 'sub-1' });
         vi.advanceTimersByTime(1000);
-        reporter.childStarted(test, 'sub-2', 'sub-2');
+        begin(progress, { testId: 'checkout', title: 'sub-2' });
         vi.advanceTimersByTime(1000);
-        reporter.childSettled(test, 'sub-1', true);
-        reporter.childSettled(test, 'sub-2', false);
-        reporter.entryFinished(test, true);
-        reporter.batchFinished('Batch 1', true);
+        end(progress, { testId: 'checkout', title: 'sub-1' });
+        end(progress, { testId: 'checkout', title: 'sub-2', ok: false });
+        progress.finish(true, [outcomeOf(test, TestStatus.Passed)]);
 
         const [output] = printedBatches('Batch 1');
-        expect(output).toBeDefined();
         expect(output).toMatch(/✓.* Batch 1 — /);
         expect(output).toMatch(/└─ .*✓.* checkout — /);
-        expect(output).toMatch(/└─ .*✓.* sub-1 — /);
-        expect(output).toMatch(/└─ .*✗.* sub-2 — /);
+        expect(output).toMatch(/└─ .*✓.* \[chrome\] tests\/foo.spec.ts > sub-1 — /);
+        expect(output).toMatch(/└─ .*✗.* \[chrome\] tests\/foo.spec.ts > sub-2 — /);
+        expect(output).not.toContain(childIdOf(makeEvent({ testId: 'checkout', title: 'sub-1' })));
     });
 
-    it('group timer pauses when no subtests are running and resumes on the next child', () => {
+    it('pauses the entry timer while no child runs and resumes it on the next child', () => {
         const test = makeTestItem('checkout');
+        const progress = startBatch([test]);
 
-        reporter.batchStarted('Batch 1');
-        reporter.entryStarted('Batch 1', test);
-
-        reporter.childStarted(test, 'sub-1', 'sub-1');
+        begin(progress, { testId: 'checkout', title: 'sub-1' });
         vi.advanceTimersByTime(2000);
-        reporter.childSettled(test, 'sub-1', true);
-
-        // Idle 1s — should NOT count
+        end(progress, { testId: 'checkout', title: 'sub-1' });
         vi.advanceTimersByTime(1000);
-
-        reporter.childStarted(test, 'sub-2', 'sub-2');
+        begin(progress, { testId: 'checkout', title: 'sub-2' });
         vi.advanceTimersByTime(3000);
-        reporter.childSettled(test, 'sub-2', true);
+        end(progress, { testId: 'checkout', title: 'sub-2' });
+        progress.finish(true, [outcomeOf(test, TestStatus.Passed)]);
 
-        reporter.entryFinished(test, true);
-        reporter.batchFinished('Batch 1', true);
-
-        // Group elapsed should be ~5s (2s + 3s), not 6s
         const [output] = printedBatches('Batch 1');
-        expect(output).toContain('5.0s');
+        expect(output).toMatch(/checkout — 5\.0s/);
     });
 
-    it('two overlapping subtests keep the group timer running continuously', () => {
+    it('keeps the entry timer running while two children overlap', () => {
         const test = makeTestItem('checkout');
+        const progress = startBatch([test]);
 
-        reporter.batchStarted('Batch 1');
-        reporter.entryStarted('Batch 1', test);
-        reporter.childStarted(test, 'sub-1', 'sub-1');
+        begin(progress, { testId: 'checkout', title: 'sub-1' });
         vi.advanceTimersByTime(1000);
-        reporter.childStarted(test, 'sub-2', 'sub-2');
+        begin(progress, { testId: 'checkout', title: 'sub-2' });
         vi.advanceTimersByTime(2000);
-        reporter.childSettled(test, 'sub-1', true);
+        end(progress, { testId: 'checkout', title: 'sub-1' });
         vi.advanceTimersByTime(1000);
-        reporter.childSettled(test, 'sub-2', true);
+        end(progress, { testId: 'checkout', title: 'sub-2' });
+        progress.finish(true, [outcomeOf(test, TestStatus.Passed)]);
 
-        reporter.entryFinished(test, true);
-        reporter.batchFinished('Batch 1', true);
-
-        // Group timer ran continuously 0→4s = 4.0s
         const [output] = printedBatches('Batch 1');
-        expect(output).toContain('4.0s');
+        expect(output).toMatch(/checkout — 4\.0s/);
     });
 
-    it('a retry renames the running child instead of adding one', () => {
-        const test = makeTestItem('checkout');
+    it('shows a child for each repeat run, numbering the repeats', () => {
+        const test = makeTestItem('foo');
+        const progress = startBatch([test], { repeatEach: 2 });
 
-        reporter.batchStarted('Batch 1');
-        reporter.entryStarted('Batch 1', test);
-        reporter.childStarted(test, 'sub-1', 'first attempt');
-        reporter.childStarted(test, 'sub-1', 'retry attempt');
-        reporter.entryFinished(test, false);
-        reporter.batchFinished('Batch 1', true);
+        begin(progress, { testId: 'foo', repeatEachIndex: 0 });
+        begin(progress, { testId: 'foo', repeatEachIndex: 1 });
+        progress.finish(true, [outcomeOf(test, TestStatus.Passed)]);
 
         const [output] = printedBatches('Batch 1');
-        expect(output).toContain('retry attempt');
-        expect(output).not.toContain('first attempt');
+        expect(output).toContain('> foo (1/2)');
+        expect(output).toContain('> foo (2/2)');
     });
 
-    it('shows a settled child by its display name, not its key', () => {
-        const test = makeTestItem('checkout');
-        const childId = JSON.stringify(['checkout', 'chrome', 0, 'checkout']);
+    it('renames the child for a retry instead of adding one, and settles it on its last attempt', () => {
+        const test = makeTestItem('foo');
+        const progress = startBatch([test]);
 
-        reporter.batchStarted('Batch 1');
-        reporter.entryStarted('Batch 1', test);
-        reporter.childStarted(test, childId, '[chrome] checkout.spec.ts > checkout');
-        reporter.childSettled(test, childId, true);
-        reporter.entryFinished(test, true);
-        reporter.batchFinished('Batch 1', true);
+        begin(progress, { testId: 'foo', retries: 1 });
+        end(progress, { testId: 'foo', retries: 1, ok: false });
+        vi.advanceTimersByTime(1000);
+        begin(progress, { testId: 'foo', retry: 1, retries: 1 });
+        end(progress, { testId: 'foo', retry: 1, retries: 1 });
+        progress.finish(true, [outcomeOf(test, TestStatus.Passed)]);
 
         const [output] = printedBatches('Batch 1');
-        expect(output).toContain('[chrome] checkout.spec.ts > checkout');
-        expect(output).not.toContain(childId);
+        expect(output.match(/> foo/g)).toHaveLength(1);
+        expect(output).toMatch(/└─ .*✓.* \[chrome\] tests\/foo.spec.ts > foo \(retry: 1\) — 1\.0s/);
     });
 
     it('keeps the first result of a child settled twice', () => {
-        const test = makeTestItem('checkout');
+        const test = makeTestItem('foo');
+        const progress = startBatch([test]);
 
-        reporter.batchStarted('Batch 1');
-        reporter.entryStarted('Batch 1', test);
-        reporter.childStarted(test, 'sub-1', 'sub-1');
-        reporter.childSettled(test, 'sub-1', true);
-        reporter.childSettled(test, 'sub-1', false);
-        reporter.entryFinished(test, false);
-        reporter.batchFinished('Batch 1', false);
+        begin(progress, { testId: 'foo' });
+        end(progress, { testId: 'foo' });
+        end(progress, { testId: 'foo', ok: false });
+        progress.finish(false, [outcomeOf(test, TestStatus.Failed)]);
 
         const [output] = printedBatches('Batch 1');
-        expect(output).toMatch(/└─ .*✓.* sub-1 — /);
+        expect(output).toMatch(/└─ .*✓.* \[chrome\] tests\/foo.spec.ts > foo — /);
     });
 
-    it('failed batch persists a red line', () => {
-        const test = makeTestItem('checkout');
+    it('shows a child still running at the end as failed', () => {
+        const test = makeTestItem('foo');
+        const progress = startBatch([test]);
 
-        reporter.batchStarted('Batch 1');
-        reporter.entryStarted('Batch 1', test);
-        reporter.childStarted(test, 'sub-1', 'sub-1');
+        begin(progress, { testId: 'foo', retries: 1 });
+        end(progress, { testId: 'foo', retries: 1, ok: false });
         vi.advanceTimersByTime(1000);
-        reporter.childSettled(test, 'sub-1', false);
-        reporter.entryFinished(test, false);
-        reporter.batchFinished('Batch 1', false);
+        progress.finish(false, [outcomeOf(test, TestStatus.Failed)]);
 
         const [output] = printedBatches('Batch 1');
-        expect(output).toMatch(/✗.*Batch 1/);
+        expect(output).toMatch(/└─ .*✗.* \[chrome\] tests\/foo.spec.ts > foo — 1\.0s/);
     });
 
-    it('ignores a second batchStarted or entryStarted with the same name', () => {
-        const test = makeTestItem('checkout');
-        reporter.batchStarted('Batch 1');
-        reporter.entryStarted('Batch 1', test);
-        reporter.batchStarted('Batch 1');
-        reporter.entryStarted('Batch 1', test);
+    it('shows each entry by its outcome, and an entry without one as failed', () => {
+        const passed = makeTestItem('passed');
+        const failed = makeTestItem('failed');
+        const unsaved = makeTestItem('unsaved');
+        const progress = startBatch([passed, failed, unsaved]);
 
-        reporter.entryFinished(test, true);
-        reporter.batchFinished('Batch 1', true);
+        progress.finish(false, [outcomeOf(passed, TestStatus.Passed), outcomeOf(failed, TestStatus.Failed)]);
+
+        const [output] = printedBatches('Batch 1');
+        expect(output).toMatch(/✗.* Batch 1 — /);
+        expect(output).toMatch(/└─ .*✓.* passed — /);
+        expect(output).toMatch(/└─ .*✗.* failed — /);
+        expect(output).toMatch(/└─ .*✗.* unsaved — /);
+    });
+
+    it('ignores events of a test outside the batch and a second finish', () => {
+        const test = makeTestItem('foo');
+        const progress = startBatch([test]);
+
+        begin(progress, { testId: 'other' });
+        progress.finish(true, [outcomeOf(test, TestStatus.Passed)]);
+        progress.finish(true, [outcomeOf(test, TestStatus.Passed)]);
 
         const batches = printedBatches('Batch 1');
         expect(batches).toHaveLength(1);
-        expect(batches[0].match(/checkout/g)).toHaveLength(1);
+        expect(batches[0]).not.toContain('other');
     });
 });
 
@@ -185,10 +191,7 @@ describe('TestExecutionReporter summary', () => {
         const passed = makeTestItem('passed');
         const failed = makeTestItem('failed');
 
-        reporter.printSummary([
-            { test: passed, status: TestStatus.Passed, duration: 1, unreported: false, childIds: [] },
-            { test: failed, status: TestStatus.Failed, duration: 1, unreported: false, childIds: [] },
-        ]);
+        reporter.printSummary([outcomeOf(passed, TestStatus.Passed), outcomeOf(failed, TestStatus.Failed)]);
 
         const [[summary]] = consoleSpy.mock.calls;
         expect(summary).toContain('Succeed: 1');
