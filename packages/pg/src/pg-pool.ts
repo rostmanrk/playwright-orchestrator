@@ -5,7 +5,8 @@ import { PG_CONFIG } from './symbols.js';
 
 @injectable()
 export class PgPool {
-    readonly pool: pg.Pool;
+    private readonly pool: pg.Pool;
+    readonly query: pg.Pool['query'];
 
     constructor(@inject(PG_CONFIG) { connectionString, sslCa, sslCert, sslKey }: CreateArgs) {
         const config: pg.PoolConfig = { connectionString };
@@ -24,6 +25,27 @@ export class PgPool {
         this.pool.on('connect', (client) => {
             client.on('error', () => {});
         });
+        this.query = this.pool.query.bind<pg.Pool['query']>(this.pool);
+    }
+
+    /** Rolls back when `work` throws; when the rollback fails too, throws the `work` error and drops the connection */
+    async transaction<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+        const client = await this.pool.connect();
+        let connectionBroken = false;
+        try {
+            await client.query('BEGIN');
+            const result = await work(client);
+            await client.query('COMMIT');
+            return result;
+        } catch (error) {
+            connectionBroken = await client.query('ROLLBACK').then(
+                () => false,
+                () => true,
+            );
+            throw error;
+        } finally {
+            client.release(connectionBroken);
+        }
     }
 
     @preDestroy()

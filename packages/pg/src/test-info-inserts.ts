@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import type { PgPool } from './pg-pool.js';
 
 const INSERT_CHUNK_SIZE = 500;
 
@@ -11,7 +12,7 @@ export async function lockTestInfoNames(client: pg.PoolClient, testInfoTable: st
     });
 }
 
-export async function insertMissingTestInfos(pool: pg.Pool, testInfoTable: string, names: string[]): Promise<void> {
+export async function insertMissingTestInfos(pool: PgPool, testInfoTable: string, names: string[]): Promise<void> {
     const { rows } = await pool.query<{ name: string }>({
         text: `SELECT new_names.name FROM UNNEST($1::TEXT[]) AS new_names(name)
                WHERE NOT EXISTS (SELECT 1 FROM ${testInfoTable} AS info WHERE info.name = new_names.name)`,
@@ -20,9 +21,7 @@ export async function insertMissingTestInfos(pool: pg.Pool, testInfoTable: strin
     const missing = rows.map(({ name }) => name);
     for (let start = 0; start < missing.length; start += INSERT_CHUNK_SIZE) {
         const chunk = missing.slice(start, start + INSERT_CHUNK_SIZE);
-        const client = await pool.connect();
-        try {
-            await client.query('BEGIN');
+        await pool.transaction(async (client) => {
             await lockTestInfoNames(client, testInfoTable, chunk);
             await client.query({
                 text: `INSERT INTO ${testInfoTable} (name)
@@ -30,12 +29,6 @@ export async function insertMissingTestInfos(pool: pg.Pool, testInfoTable: strin
                        WHERE NOT EXISTS (SELECT 1 FROM ${testInfoTable} AS info WHERE info.name = new_names.name)`,
                 values: [chunk],
             });
-            await client.query('COMMIT');
-        } catch (e) {
-            await client.query('ROLLBACK');
-            throw e;
-        } finally {
-            client.release();
-        }
+        });
     }
 }

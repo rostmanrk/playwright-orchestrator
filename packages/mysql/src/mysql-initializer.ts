@@ -17,7 +17,7 @@ export class MySQLInitializer implements Initializer {
         const testsTable = `${tableNamePrefix}_tests`;
         const testInfoTable = `${tableNamePrefix}_tests_info`;
         const testInfoHistoryTable = `${tableNamePrefix}_tests_info_history`;
-        await this.mysqlPool.pool.query({
+        await this.mysqlPool.query({
             sql: `CREATE TABLE IF NOT EXISTS ?? (
                 id binary(16) PRIMARY KEY,
                 status INT NOT NULL,
@@ -75,11 +75,11 @@ export class MySQLInitializer implements Initializer {
             return;
         }
         await this.addColumnIfMissing(tableName, 'meta', 'JSON', false, "'{}'");
-        await this.mysqlPool.pool.query({
+        await this.mysqlPool.query({
             sql: `UPDATE ?? SET meta = JSON_OBJECT('file', file, 'projects', projects, 'position', CONCAT(line, ':', pos), 'children', IFNULL(children, JSON_ARRAY()), 'annotations', JSON_ARRAY(), 'title', test_id)`,
             values: [tableName],
         });
-        await this.mysqlPool.pool.query({
+        await this.mysqlPool.query({
             sql: `ALTER TABLE ?? DROP COLUMN file, DROP COLUMN projects, DROP COLUMN line, DROP COLUMN pos, DROP COLUMN children`,
             values: [tableName],
         });
@@ -92,29 +92,29 @@ export class MySQLInitializer implements Initializer {
         ]);
         if (hasProjectsColumn || hasMetaColumn) return;
 
-        await this.mysqlPool.pool.query({
+        await this.mysqlPool.query({
             sql: `ALTER TABLE ?? ADD COLUMN projects JSON NULL;`,
             values: [tableName],
         });
 
-        await this.mysqlPool.pool.query({
+        await this.mysqlPool.query({
             sql: `UPDATE ?? SET projects = JSON_ARRAY(project)`,
             values: [tableName],
         });
 
-        await this.mysqlPool.pool.query({
+        await this.mysqlPool.query({
             sql: `ALTER TABLE ?? DROP COLUMN project;`,
             values: [tableName],
         });
 
-        await this.mysqlPool.pool.query({
+        await this.mysqlPool.query({
             sql: `ALTER TABLE ?? MODIFY COLUMN projects JSON NOT NULL;`,
             values: [tableName],
         });
     }
 
     private async columnExists(tableName: string, columnName: string): Promise<boolean> {
-        const [rows] = await this.mysqlPool.pool.query({
+        const [rows] = await this.mysqlPool.query({
             sql: `
 SELECT 1
 FROM information_schema.COLUMNS
@@ -137,18 +137,18 @@ LIMIT 1
     ): Promise<void> {
         const exists = await this.columnExists(tableName, columnName);
         if (!exists) {
-            await this.mysqlPool.pool.query({
+            await this.mysqlPool.query({
                 sql: `ALTER TABLE ?? ADD COLUMN ${columnName} ${columnType} NULL;`,
                 values: [tableName],
             });
             if (defaultValue !== undefined) {
-                await this.mysqlPool.pool.query({
+                await this.mysqlPool.query({
                     sql: `UPDATE ?? SET ${columnName} = ${defaultValue} WHERE ${columnName} IS NULL;`,
                     values: [tableName],
                 });
             }
             if (!nullable) {
-                await this.mysqlPool.pool.query({
+                await this.mysqlPool.query({
                     sql: `ALTER TABLE ?? MODIFY COLUMN ${columnName} ${columnType} NOT NULL;`,
                     values: [tableName],
                 });

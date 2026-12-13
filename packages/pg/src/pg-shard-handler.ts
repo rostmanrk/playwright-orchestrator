@@ -11,14 +11,12 @@ import { PG_CONFIG, PG_POOL } from './symbols.js';
 export class PgShardHandler implements ShardHandler {
     private readonly configTable: string;
     private readonly testsTable: string;
-    private readonly pool: pg.Pool;
 
     constructor(
         @inject(PG_CONFIG) { tableNamePrefix }: CreateArgs,
-        @inject(PG_POOL) pgPool: PgPool,
+        @inject(PG_POOL) private readonly pool: PgPool,
         @inject(SYMBOLS.RunContext) private readonly runContext: TestRunContext,
     ) {
-        this.pool = pgPool.pool;
         this.configTable = pg.escapeIdentifier(`${tableNamePrefix}_test_runs`);
         this.testsTable = pg.escapeIdentifier(`${tableNamePrefix}_tests`);
     }
@@ -27,9 +25,7 @@ export class PgShardHandler implements ShardHandler {
         const projectFilter = project ? `AND meta->'projects' @> to_jsonb(ARRAY[$5]::text[])` : '';
         const values: unknown[] = [runId, TestStatus.Ready, TestStatus.Ongoing, this.runContext.shardId];
         if (project) values.push(project);
-        const client = await this.pool.connect();
-        try {
-            await client.query('BEGIN');
+        return this.pool.transaction(async (client) => {
             const result = await client.query({
                 text: `WITH next_test AS (
                     SELECT order_num FROM ${this.testsTable}
@@ -46,7 +42,6 @@ export class PgShardHandler implements ShardHandler {
                 values,
             });
             if (result.rowCount === 0) {
-                await client.query('COMMIT');
                 return undefined;
             }
             const { timeout, ema, order_num, test_id, meta } = result.rows[0];
@@ -58,7 +53,6 @@ export class PgShardHandler implements ShardHandler {
                 WHERE id = $1`,
                 values: [runId, ema],
             });
-            await client.query('COMMIT');
             return {
                 timeout,
                 ema,
@@ -66,19 +60,12 @@ export class PgShardHandler implements ShardHandler {
                 testId: test_id,
                 meta,
             };
-        } catch (e) {
-            await client.query('ROLLBACK');
-            throw e;
-        } finally {
-            client.release();
-        }
+        });
     }
 
     async startShard(): Promise<TestRunConfig> {
         const { runId, shardId } = this.runContext;
-        const client = await this.pool.connect();
-        try {
-            await client.query('BEGIN');
+        return this.pool.transaction(async (client) => {
             const result = await client.query({
                 text: `SELECT * FROM ${this.configTable} WHERE id = $1 FOR UPDATE`,
                 values: [runId],
@@ -136,14 +123,8 @@ export class PgShardHandler implements ShardHandler {
                 WHERE id = $1;`,
                 values: [runId, `{${shardId}}`, shardId, getAliveUntil(this.runContext.heartbeatTimeout)],
             });
-            await client.query('COMMIT');
             return result.rows[0].config;
-        } catch (e) {
-            await client.query('ROLLBACK');
-            throw e;
-        } finally {
-            client.release();
-        }
+        });
     }
 
     async heartbeat(): Promise<void> {

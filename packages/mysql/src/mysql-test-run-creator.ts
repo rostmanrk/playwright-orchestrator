@@ -3,9 +3,8 @@ import { BaseTestRunCreator, TestStatus } from '@playwright-orchestrator/core';
 import type { TestItem, TestRun, TestSortItem } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
 import { MySQLPool } from './mysql-pool.js';
-import { Pool, RowDataPacket, ResultSetHeader } from 'mysql2/promise';
+import { RowDataPacket, ResultSetHeader } from 'mysql2/promise';
 import { MYSQL_CONFIG, MYSQL_POOL } from './symbols.js';
-import { withDeadlockRetry } from './deadlock-retry.js';
 
 const INSERT_CHUNK_SIZE = 500;
 
@@ -22,11 +21,12 @@ export class MySQLTestRunCreator extends BaseTestRunCreator {
     private readonly testsTable: string;
     private readonly testInfoTable: string;
     private readonly testInfoHistoryTable: string;
-    private readonly pool: Pool;
 
-    constructor(@inject(MYSQL_CONFIG) { tableNamePrefix }: CreateArgs, @inject(MYSQL_POOL) mysqlPool: MySQLPool) {
+    constructor(
+        @inject(MYSQL_CONFIG) { tableNamePrefix }: CreateArgs,
+        @inject(MYSQL_POOL) private readonly pool: MySQLPool,
+    ) {
         super();
-        this.pool = mysqlPool.pool;
         this.configTable = `${tableNamePrefix}_test_runs`;
         this.testsTable = `${tableNamePrefix}_tests`;
         this.testInfoTable = `${tableNamePrefix}_tests_info`;
@@ -37,7 +37,7 @@ export class MySQLTestRunCreator extends BaseTestRunCreator {
         const testInfoMap = new Map<string, TestSortItem>();
         if (!tests.length) return testInfoMap;
         const names = [...new Set(tests.map((t) => t.testId))];
-        await withDeadlockRetry(() => this.insertMissingTestInfos(names));
+        await this.insertMissingTestInfos(names);
         const [rows] = await this.pool.query<TestInfo[]>({
             sql: `SELECT name, ema, (
                     SELECT COUNT(*) FROM ?? WHERE status = ? AND test_info_id = info.id
@@ -60,18 +60,17 @@ export class MySQLTestRunCreator extends BaseTestRunCreator {
         const existingNames = new Set(existing.map(({ name }) => name));
         const missing = names.filter((name) => !existingNames.has(name)).sort();
         if (!missing.length) return;
-        const connection = await this.pool.getConnection();
-        try {
-            for (let start = 0; start < missing.length; start += INSERT_CHUNK_SIZE) {
-                const chunk = missing.slice(start, start + INSERT_CHUNK_SIZE);
-                await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-                await connection.query({
-                    sql: `INSERT IGNORE INTO ?? (name, ema) VALUES ${chunk.map(() => '(?, 0)').join(', ')}`,
-                    values: [this.testInfoTable, ...chunk],
-                });
-            }
-        } finally {
-            connection.release();
+        for (let start = 0; start < missing.length; start += INSERT_CHUNK_SIZE) {
+            const chunk = missing.slice(start, start + INSERT_CHUNK_SIZE);
+            await this.pool.transaction(
+                async (connection) => {
+                    await connection.query({
+                        sql: `INSERT IGNORE INTO ?? (name, ema) VALUES ${chunk.map(() => '(?, 0)').join(', ')}`,
+                        values: [this.testInfoTable, ...chunk],
+                    });
+                },
+                { readCommitted: true },
+            );
         }
     }
 
