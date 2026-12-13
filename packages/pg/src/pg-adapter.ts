@@ -20,10 +20,11 @@ export class PostgreSQLAdapter implements Adapter {
     private readonly testsTable: string;
     private readonly testInfoTable: string;
     private readonly testInfoHistoryTable: string;
-    private readonly pool: pg.Pool;
 
-    constructor(@inject(PG_CONFIG) { tableNamePrefix }: CreateArgs, @inject(PG_POOL) pgPool: PgPool) {
-        this.pool = pgPool.pool;
+    constructor(
+        @inject(PG_CONFIG) { tableNamePrefix }: CreateArgs,
+        @inject(PG_POOL) private readonly pool: PgPool,
+    ) {
         this.configTable = pg.escapeIdentifier(`${tableNamePrefix}_test_runs`);
         this.testsTable = pg.escapeIdentifier(`${tableNamePrefix}_tests`);
         this.testInfoTable = pg.escapeIdentifier(`${tableNamePrefix}_test_info`);
@@ -47,9 +48,7 @@ export class PostgreSQLAdapter implements Adapter {
     }
 
     async recordTestResult(runId: string, test: TestItem, record: RecordResult): Promise<void> {
-        const client = await this.pool.connect();
-        try {
-            await client.query('BEGIN');
+        await this.pool.transaction(async (client) => {
             const { id, ema } = await this.lockTestInfo(client, test.testId);
             const { rows } = await client.query({
                 text: `SELECT status, duration, EXTRACT(EPOCH FROM updated) * 1000 AS updated
@@ -81,13 +80,7 @@ export class PostgreSQLAdapter implements Adapter {
                        WHERE run_id = $3 AND order_num = $4`,
                 values: [recorded.report.status, recorded.report, runId, test.order],
             });
-            await client.query('COMMIT');
-        } catch (e) {
-            await client.query('ROLLBACK');
-            throw e;
-        } finally {
-            client.release();
-        }
+        });
     }
 
     private async lockTestInfo(client: pg.PoolClient, testId: string): Promise<{ id: number; ema: number }> {

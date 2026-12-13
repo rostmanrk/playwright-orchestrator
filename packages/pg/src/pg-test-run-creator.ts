@@ -14,11 +14,12 @@ export class PgTestRunCreator extends BaseTestRunCreator {
     private readonly testsTable: string;
     private readonly testInfoTable: string;
     private readonly testInfoHistoryTable: string;
-    private readonly pool: pg.Pool;
 
-    constructor(@inject(PG_CONFIG) { tableNamePrefix }: CreateArgs, @inject(PG_POOL) pgPool: PgPool) {
+    constructor(
+        @inject(PG_CONFIG) { tableNamePrefix }: CreateArgs,
+        @inject(PG_POOL) private readonly pool: PgPool,
+    ) {
         super();
-        this.pool = pgPool.pool;
         this.configTable = pg.escapeIdentifier(`${tableNamePrefix}_test_runs`);
         this.testsTable = pg.escapeIdentifier(`${tableNamePrefix}_tests`);
         this.testInfoTable = pg.escapeIdentifier(`${tableNamePrefix}_test_info`);
@@ -49,9 +50,7 @@ export class PgTestRunCreator extends BaseTestRunCreator {
     }
 
     async saveRunData(runId: string, run: TestRun, tests: TestItem[]): Promise<void> {
-        const client = await this.pool.connect();
-        try {
-            await client.query('BEGIN');
+        await this.pool.transaction(async (client) => {
             await client.query({
                 text: `INSERT INTO ${this.configTable} (id, status, config, shards) VALUES ($1, $2, $3, '{}')`,
                 values: [runId, RunStatus.Created, JSON.stringify(run.config)],
@@ -74,12 +73,6 @@ export class PgTestRunCreator extends BaseTestRunCreator {
                     ],
                 });
             }
-            await client.query('COMMIT');
-        } catch (e) {
-            await client.query('ROLLBACK');
-            throw e;
-        } finally {
-            client.release();
-        }
+        });
     }
 }

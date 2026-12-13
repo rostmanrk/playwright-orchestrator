@@ -1,11 +1,13 @@
 import { injectable, inject, preDestroy } from 'inversify';
 import type { CreateArgs } from './create-args.js';
-import { createPool, Pool, SslOptions } from 'mysql2/promise';
+import { createPool, Pool, PoolConnection, SslOptions } from 'mysql2/promise';
 import { MYSQL_CONFIG } from './symbols.js';
+import { withDeadlockRetry } from './deadlock-retry.js';
 
 @injectable()
 export class MySQLPool {
-    readonly pool: Pool;
+    private readonly pool: Pool;
+    readonly query: Pool['query'];
 
     constructor(@inject(MYSQL_CONFIG) args: CreateArgs) {
         const { connectionString } = args;
@@ -19,6 +21,37 @@ export class MySQLPool {
             database: url.pathname.substring(1),
             ssl: createSslConfig(args),
             multipleStatements: true,
+        });
+        this.query = this.pool.query.bind<Pool['query']>(this.pool);
+    }
+
+    /**
+     * Rolls back when `work` throws; when the rollback fails too, throws the `work` error and drops the connection.
+     * A deadlock victim runs again on a new connection, so `work` must be safe to repeat.
+     */
+    transaction<T>(
+        work: (connection: PoolConnection) => Promise<T>,
+        { readCommitted = false }: { readCommitted?: boolean } = {},
+    ): Promise<T> {
+        return withDeadlockRetry(async () => {
+            const connection = await this.pool.getConnection();
+            let connectionBroken = false;
+            try {
+                if (readCommitted) await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+                await connection.beginTransaction();
+                const result = await work(connection);
+                await connection.commit();
+                return result;
+            } catch (error) {
+                connectionBroken = await connection.rollback().then(
+                    () => false,
+                    () => true,
+                );
+                throw error;
+            } finally {
+                if (connectionBroken) connection.destroy();
+                else connection.release();
+            }
         });
     }
 

@@ -18,7 +18,7 @@ export class PgInitializer implements Initializer {
         const testsTable = pg.escapeIdentifier(`${tableNamePrefix}_tests`);
         const testInfoTable = pg.escapeIdentifier(`${tableNamePrefix}_test_info`);
         const testInfoHistoryTable = pg.escapeIdentifier(`${tableNamePrefix}_test_info_history`);
-        await this.pgPool.pool.query(
+        await this.pgPool.query(
             `CREATE TABLE IF NOT EXISTS ${configTable} (
                 id UUID PRIMARY KEY,
                 status INT NOT NULL,
