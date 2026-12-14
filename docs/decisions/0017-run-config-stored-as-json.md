@@ -1,5 +1,5 @@
 ---
-description: "The run config, counters included, is one JSON value in every backend, SQL too, so its fields change without a schema migration."
+description: 'The run config, counters included, is one JSON value in every backend, SQL too, so its fields change without a schema migration.'
 ---
 
 # 0017. The run config is stored as JSON and holds the counters

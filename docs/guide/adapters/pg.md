@@ -23,13 +23,13 @@ npx playwright-orchestrator run pg --run-id <run-id>
 
 ## Options
 
-| Option                | Env variable        | Description                   | Type     | Default                   | Required? |
-| --------------------- | ------------------- | ----------------------------- | -------- | ------------------------- | --------- |
-| `--connection-string` | `CONNECTION_STRING` | Connection string             | `string` | -                         | yes       |
-| `--table-name-prefix` | `TABLE_NAME_PREFIX` | Table(s) name prefix          | `string` | `playwright_orchestrator` | no        |
-| `--ssl-ca`            | `SSL_CA`            | Path to the SSL CA file       | `string` | -                         | no        |
-| `--ssl-cert`          | `SSL_CERT`          | Path to the certificate file  | `string` | -                         | no        |
-| `--ssl-key`           | `SSL_KEY`           | Path to the SSL key file      | `string` | -                         | no        |
+| Option | Env variable | Description | Type | Default | Required? |
+| --- | --- | --- | --- | --- | --- |
+| `--connection-string` | `CONNECTION_STRING` | Connection string | `string` | - | yes |
+| `--table-name-prefix` | `TABLE_NAME_PREFIX` | Table(s) name prefix | `string` | `playwright_orchestrator` | no |
+| `--ssl-ca` | `SSL_CA` | Path to the SSL CA file | `string` | - | no |
+| `--ssl-cert` | `SSL_CERT` | Path to the certificate file | `string` | - | no |
+| `--ssl-key` | `SSL_KEY` | Path to the SSL key file | `string` | - | no |
 
 ## Notes
 

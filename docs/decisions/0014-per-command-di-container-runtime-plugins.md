@@ -1,5 +1,5 @@
 ---
-description: "Each command builds its own DI container, and storage adapters are loaded as runtime plugins."
+description: 'Each command builds its own DI container, and storage adapters are loaded as runtime plugins.'
 ---
 
 # 0014. Per-command DI container and runtime plugins

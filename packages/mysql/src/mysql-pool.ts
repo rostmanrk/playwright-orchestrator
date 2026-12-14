@@ -10,7 +10,7 @@ export class MySQLPool {
     readonly query: Pool['query'];
 
     constructor(@inject(MYSQL_CONFIG) args: CreateArgs) {
-        const { connectionString } = args;
+        const { connectionString, allowPublicKeyRetrieval, serverPublicKey } = args;
         const url = new URL(connectionString);
         if (url.protocol !== 'mysql:') throw new Error('Invalid connection string');
         this.pool = createPool({
@@ -20,6 +20,8 @@ export class MySQLPool {
             password: url.password,
             database: url.pathname.substring(1),
             ssl: createSslConfig(args),
+            allowPublicKeyRetrieval,
+            serverPublicKey,
             multipleStatements: true,
         });
         this.query = this.pool.query.bind<Pool['query']>(this.pool);

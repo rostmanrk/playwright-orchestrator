@@ -24,20 +24,20 @@ npx playwright-orchestrator run mongo --run-id <run-id>
 
 ## Options
 
-| Option                             | Env variable                     | Description                                                 | Type     | Default                   | Required? |
-| ---------------------------------- | -------------------------------- | ----------------------------------------------------------- | -------- | ------------------------- | --------- |
-| `--connection-string`              | `CONNECTION_STRING`              | Connection string                                           | `string` | -                         | yes       |
-| `--db`                             | `DB`                             | Database name. Without it, the database in the connection string is used | `string` | -                         | no        |
-| `--collection-name-prefix`         | `TABLE_NAME_PREFIX`              | Collection(s) name prefix                                   | `string` | `playwright_orchestrator` | no        |
-| `--tls`                            | `TLS`                            | Enable TLS                                                  | -        | -                         | no        |
-| `--tls-ca`                         | `TLS_CA`                         | Path to the TLS CA file                                     | `string` | -                         | no        |
-| `--tls-key`                        | `TLS_KEY`                        | Path to the file with the client certificate and key        | `string` | -                         | no        |
-| `--tls-key-password`               | `TLS_KEY_PASSWORD`               | Password of the key file                                    | `string` | -                         | no        |
-| `--tls-passphrase`                 | `TLS_PASSPHRASE`                 | TLS passphrase                                              | `string` | -                         | no        |
-| `--tls-allow-invalid-certificates` | `TLS_ALLOW_INVALID_CERTIFICATES` | Allow invalid certificates                                  | -        | -                         | no        |
-| `--tls-allow-invalid-hostnames`    | `TLS_ALLOW_INVALID_HOSTNAMES`    | Allow invalid hostnames                                     | -        | -                         | no        |
-| `--tls-insecure`                   | `TLS_INSECURE`                   | Allow insecure                                              | -        | -                         | no        |
-| `--debug`                          | `DEBUG`                          | Add extra fields for some collections                       | -        | -                         | no        |
+| Option | Env variable | Description | Type | Default | Required? |
+| --- | --- | --- | --- | --- | --- |
+| `--connection-string` | `CONNECTION_STRING` | Connection string | `string` | - | yes |
+| `--db` | `DB` | Database name. Without it, the database in the connection string is used | `string` | - | no |
+| `--collection-name-prefix` | `TABLE_NAME_PREFIX` | Collection(s) name prefix | `string` | `playwright_orchestrator` | no |
+| `--tls` | `TLS` | Enable TLS | - | - | no |
+| `--tls-ca` | `TLS_CA` | Path to the TLS CA file | `string` | - | no |
+| `--tls-key` | `TLS_KEY` | Path to the file with the client certificate and key | `string` | - | no |
+| `--tls-key-password` | `TLS_KEY_PASSWORD` | Password of the key file | `string` | - | no |
+| `--tls-passphrase` | `TLS_PASSPHRASE` | TLS passphrase | `string` | - | no |
+| `--tls-allow-invalid-certificates` | `TLS_ALLOW_INVALID_CERTIFICATES` | Allow invalid certificates | - | - | no |
+| `--tls-allow-invalid-hostnames` | `TLS_ALLOW_INVALID_HOSTNAMES` | Allow invalid hostnames | - | - | no |
+| `--tls-insecure` | `TLS_INSECURE` | Allow insecure | - | - | no |
+| `--debug` | `DEBUG` | Add extra fields for some collections | - | - | no |
 
 ## Notes
 

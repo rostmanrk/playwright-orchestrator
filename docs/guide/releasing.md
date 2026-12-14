@@ -15,11 +15,11 @@ Releases are made by [release-please](https://github.com/googleapis/release-plea
 
 ## How the version is chosen
 
-| Commits since the last release | Bump |
-| --- | --- |
+| Commits since the last release                       | Bump  |
+| ---------------------------------------------------- | ----- |
 | A `!` after the type, or a `BREAKING CHANGE:` footer | major |
-| `feat` | minor |
-| `fix`, `perf` or `revert` | patch |
+| `feat`                                               | minor |
+| `fix`, `perf` or `revert`                            | patch |
 
 From 1.10.0 on, only these types appear in the changelog. Commits of other types, such as `docs`, `ci` or `chore`, do not start a release on their own. Merge commits are ignored, so the subjects of the commits inside a pull request are what the changelog shows. Entries up to 1.9.0 were copied from the GitHub release notes and list every merged pull request, whatever its type.
 

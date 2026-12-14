@@ -1,5 +1,5 @@
 ---
-description: "How a shard registers, sends heartbeats, claims work, recovers work from dead shards, repeats runs and stops on signals."
+description: 'How a shard registers, sends heartbeats, claims work, recovers work from dead shards, repeats runs and stops on signals.'
 ---
 
 # Shard lifecycle

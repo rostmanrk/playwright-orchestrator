@@ -1,5 +1,5 @@
 ---
-description: "The CLI enables the Node compile cache for itself and for the Playwright processes it starts."
+description: 'The CLI enables the Node compile cache for itself and for the Playwright processes it starts.'
 ---
 
 # 0012. Node compile cache

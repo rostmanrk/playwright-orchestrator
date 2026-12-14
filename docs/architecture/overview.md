@@ -66,16 +66,16 @@ Adding an adapter is covered in [adapters.md](adapters.md#adding-a-storage-adapt
 
 ## Source tree
 
-| Path under `packages/core/src`                                | Contents                                                                                       |
-| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [commands/](../../packages/core/src/commands)                 | CLI commands (`init`, `create`, `run`, `create-report`), the `handle()` wrapper                |
-| [runner/](../../packages/core/src/runner)                     | `TestRunner`, batch process, batch outcome, browser, web server, setup managers                |
-| [batch/](../../packages/core/src/batch)                       | Batch claimer with the `off`, `count`, `time` and `auto` policies                              |
-| [adapters/](../../packages/core/src/adapters)                 | Adapter interfaces, result recording, `TestRunCreator`, run info loader                        |
-| [helpers/](../../packages/core/src/helpers)                   | Test IDs, test list, grep patterns, spawning Playwright, Playwright internals, claims, signals |
-| [playwright-tools/](../../packages/core/src/playwright-tools) | Code that runs inside Playwright: reporters, `RunBuilder`, `annotations.cts`                   |
-| [reporters/](../../packages/core/src/reporters)               | Report output for `create-report`                                                              |
-| [types/](../../packages/core/src/types)                       | Shared types and the `RunStatus` and `TestStatus` values                                       |
+| Path under `packages/core/src` | Contents |
+| --- | --- |
+| [commands/](../../packages/core/src/commands) | CLI commands (`init`, `create`, `run`, `create-report`), the `handle()` wrapper |
+| [runner/](../../packages/core/src/runner) | `TestRunner`, batch process, batch outcome, browser, web server, setup managers |
+| [batch/](../../packages/core/src/batch) | Batch claimer with the `off`, `count`, `time` and `auto` policies |
+| [adapters/](../../packages/core/src/adapters) | Adapter interfaces, result recording, `TestRunCreator`, run info loader |
+| [helpers/](../../packages/core/src/helpers) | Test IDs, test list, grep patterns, spawning Playwright, Playwright internals, claims, signals |
+| [playwright-tools/](../../packages/core/src/playwright-tools) | Code that runs inside Playwright: reporters, `RunBuilder`, `annotations.cts` |
+| [reporters/](../../packages/core/src/reporters) | Report output for `create-report` |
+| [types/](../../packages/core/src/types) | Shared types and the `RunStatus` and `TestStatus` values |
 
 `playwright-tools/annotations.cts` is CommonJS on purpose: user test files import it as `@playwright-orchestrator/core/annotations`.
 

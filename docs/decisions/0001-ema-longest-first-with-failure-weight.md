@@ -1,5 +1,5 @@
 ---
-description: "The queue is sorted longest first by an EMA of past durations, weighted up for tests that failed recently."
+description: 'The queue is sorted longest first by an EMA of past durations, weighted up for tests that failed recently.'
 ---
 
 # 0001. EMA, longest first, with failure weight

@@ -18,8 +18,7 @@ description: 'Upgrade notes per version: when SQL adapters (pg, mysql) need init
 
 ## v1.3.3 Updates
 
-`webServer` is now fully supported.
-`repeatEach` is now properly handled: status is considered as `Passed` when any of the repeats is successful.
+`webServer` is now fully supported. `repeatEach` is now properly handled: status is considered as `Passed` when any of the repeats is successful.
 
 ## v1.4.1 Updates
 
