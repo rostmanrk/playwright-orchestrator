@@ -51,7 +51,7 @@ Running `run` on a finished run starts a repeat run: failed tests, tests whose s
 - [command-hoc.ts](../../packages/core/src/commands/command-hoc.ts) `handle()` creates an Inversify container for each command invocation. When the command ends it calls `unbindAllAsync`, which runs `@preDestroy` hooks. This is how database pools and clients are closed. Browsers and web servers are stopped by the shard environment. On an error, `handle()` writes the full error to a private log file in the temp directory ([ADR 0015](../decisions/0015-private-complete-error-logs.md)).
 - Tokens are in [symbols.ts](../../packages/core/src/symbols.ts) (`SYMBOLS`).
 - `run` binds its services in `registerServices()` in [run.ts](../../packages/core/src/commands/run.ts). The batch modes are policy functions inside [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts), which is bound once.
-- The adapter's `register` function binds `Adapter`, `Initializer`, `ShardHandler` and `TestRunStore`.
+- The adapter's `register` function binds `Initializer`, `TestRunStore`, `ShardHandler` and `ReportReader`.
 
 Why a container per command and runtime plugins: [ADR 0014](../decisions/0014-per-command-di-container-runtime-plugins.md).
 

@@ -10,12 +10,12 @@ An adapter is a storage backend for the queue, the claims, the results, the shar
 
 Defined in [packages/core/src/adapters](../../packages/core/src/adapters) and [types/adapters.ts](../../packages/core/src/types/adapters.ts).
 
-| Interface                                                          | Used by                | Responsibility                                                                               |
-| ------------------------------------------------------------------ | ---------------------- | -------------------------------------------------------------------------------------------- |
-| [Initializer](../../packages/core/src/adapters/initializer.ts)     | `init`                 | Creates tables, collections or directories and migrates old schemas. Idempotent              |
-| [TestRunStore](../../packages/core/src/adapters/test-run-store.ts) | `create`               | `loadTestHistories` (creating empty ones for new tests) and `saveRun` (run, queue, counters) |
-| [ShardHandler](../../packages/core/src/adapters/shard-handler.ts)  | `run`                  | `startShard`, `finishShard`, `heartbeat`, `claimNextTest`, `getRemainingCounters`            |
-| [Adapter](../../packages/core/src/adapters/adapter.ts)             | `run`, `create-report` | `recordTestResult` (store a result and the test history) and `getReportData`                 |
+| Interface                                                          | Used by         | Responsibility                                                                                                                              |
+| ------------------------------------------------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Initializer](../../packages/core/src/adapters/initializer.ts)     | `init`          | Creates tables, collections or directories and migrates old schemas. Idempotent                                                             |
+| [TestRunStore](../../packages/core/src/adapters/test-run-store.ts) | `create`        | `loadTestHistories` (creating empty ones for new tests) and `saveRun` (run, queue, counters)                                                |
+| [ShardHandler](../../packages/core/src/adapters/shard-handler.ts)  | `run`           | `startShard`, `finishShard`, `heartbeat`, `claimNextTest`, `getRemainingCounters` and `recordTestResult` (save a result, release its claim) |
+| [ReportReader](../../packages/core/src/adapters/report-reader.ts)  | `create-report` | `getReportData`                                                                                                                             |
 
 Core holds the logic that must not differ between backends:
 
@@ -26,7 +26,7 @@ Each adapter package exports `register(container, options)` and `createOptions(c
 
 ## Result recording
 
-[result-recording.ts](../../packages/core/src/adapters/result-recording.ts) owns the rules for a saved result: the new EMA, trimming the history to `historyWindow`, the fail count, the last success and the report row. An adapter implements `recordTestResult(runId, test, record)` and only moves data:
+[result-recording.ts](../../packages/core/src/adapters/result-recording.ts) owns the rules for a saved result: the new EMA, trimming the history to `historyWindow`, the fail count, the last success and the report row. An adapter's `ShardHandler` implements `recordTestResult(test, record)` and only moves data:
 
 - In one atomic step it loads the test history (`EMPTY_TEST_HISTORY` when the test has none), calls `record`, stores the returned history and report row, and releases the test's claim. Each backend makes the step atomic its own way: a transaction with a row lock, a version check, `WATCH`/`MULTI`, or a file lock.
 - `record` is pure, so an adapter that retries after a write conflict calls it again with the history it reloaded.
@@ -35,7 +35,7 @@ Each adapter package exports `register(container, options)` and `createOptions(c
 
 ## All adapters must behave the same
 
-A change to `ShardHandler`, `Adapter` or `TestRunStore` behavior has to be made in all six adapters. Two suites check that they agree:
+A change to `ShardHandler`, `ReportReader` or `TestRunStore` behavior has to be made in all six adapters. Two suites check that they agree:
 
 - The **contract suite** in [storage-contract/](../../tests/utils/storage-contract/) calls the interfaces directly and states the behavior as named cases: claiming, counters, repeat runs, abandoned claims, history and the report. Add a case to the file for its area (claiming, repeat run, or results and report) for any behavior the adapters must share.
 - The **e2e suite** in [storage-suite.ts](../../tests/utils/storage-suite.ts) runs `create`, `run` and `create-report` through the CLI and compares reports with snapshots in [tests/**snapshots**](../../tests/__snapshots__). The snapshots are shared, so any difference between two adapters fails a test.
@@ -122,7 +122,7 @@ Code: [packages/mongo/src](../../packages/mongo/src). Three collections with the
 ## Adding a storage adapter
 
 1. Create `packages/{name}/` with its own `package.json`. [packages/file](../../packages/file) is the simplest example.
-2. Implement `Adapter`, `Initializer`, `ShardHandler` and `TestRunStore`. Implement `recordTestResult` as one atomic read-modify-write of the test history. Use `getAliveUntil` and `getDeadShardIds` from core. Make claims atomic, and make the finished to repeat transition happen once.
+2. Implement `Initializer`, `TestRunStore`, `ShardHandler` and `ReportReader`. Implement `recordTestResult` as one atomic read-modify-write of the test history. Use `getAliveUntil` and `getDeadShardIds` from core. Make claims atomic, and make the finished to repeat transition happen once.
 3. Export `register(container, options)` and `createOptions(command)`. Attach error listeners to long-lived clients, and close them in a `@preDestroy` hook.
 4. Add the package name to [plugins-list.ts](../../packages/core/src/plugins-list.ts), an e2e test in [tests/e2e](../../tests/e2e) that uses the shared storage suite, and a job in `.github/workflows/pr.yml`.
    Release it with the other packages: add its `package.json` to `extra-files` in [release-please-config.json](../../release-please-config.json), and add it to `peerDependencies` (`workspace:^`, optional) in core's `package.json`.

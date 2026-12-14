@@ -1,6 +1,13 @@
 import { injectable, inject } from 'inversify';
-import type { ShardHandler, TestRun, TestRunContext } from '@playwright-orchestrator/core';
-import { getAliveUntil, getDeadShardIds, RunStatus, SYMBOLS } from '@playwright-orchestrator/core';
+import type { RecordResult, ShardHandler, TestHistory, TestRun, TestRunContext } from '@playwright-orchestrator/core';
+import {
+    EMPTY_TEST_HISTORY,
+    getAliveUntil,
+    getDeadShardIds,
+    RunStatus,
+    SYMBOLS,
+    TestStatus,
+} from '@playwright-orchestrator/core';
 import type { TestItem, TestRunConfig } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
 import { DynamoDbConnection } from './dynamo-db-connection.js';
@@ -13,11 +20,16 @@ import {
     QueryCommandInput,
     TransactWriteCommand,
 } from '@aws-sdk/lib-dynamodb';
+import type { TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
 import { ConditionalCheckFailedException, TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import { mapDbToTestItem, mapTestItemToDb, getTtl, mapDbToTestRun } from './helpers.js';
 import { Fields, OFFSET_STEP, StatusOffset } from './constants.js';
-import type { TestItemDb, TestRunDb } from './types.js';
+import type { TestInfoItem, TestItemDb, TestRunDb } from './types.js';
 import { DYNAMO_CONFIG, DYNAMO_CONNECTION } from './symbols.js';
+
+const MAX_RECORD_ATTEMPTS = 6;
+
+type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
 
 @injectable()
 export class DynamoDbShardHandler implements ShardHandler {
@@ -387,4 +399,120 @@ export class DynamoDbShardHandler implements ShardHandler {
             remainingTime: Math.max(0, cfg?.remainingTime ?? 0),
         };
     }
+
+    async recordTestResult(test: TestItem, record: RecordResult): Promise<void> {
+        const { runId } = this.runContext;
+        for (let attempt = 1; ; attempt++) {
+            const stored = await this.getTestInfo(test.testId);
+            const recorded = record(stored ? toTestHistory(stored) : EMPTY_TEST_HISTORY);
+            const history = recorded.history.map((item) => ({
+                [Fields.Duration]: item.duration,
+                [Fields.Updated]: item.updated,
+                [Fields.Status]: item.status,
+            }));
+            const status = recorded.report.status === TestStatus.Failed ? StatusOffset.Failed : StatusOffset.Succeed;
+            try {
+                await this.connection.docClient.send(
+                    new TransactWriteCommand({
+                        TransactItems: [
+                            this.writeTestInfo(test.testId, stored, recorded.ema, history),
+                            {
+                                Delete: {
+                                    TableName: this.testsTableName,
+                                    Key: {
+                                        [Fields.Id]: runId,
+                                        [Fields.Order]: (test.order % OFFSET_STEP) + StatusOffset.Running,
+                                    },
+                                },
+                            },
+                            {
+                                Put: {
+                                    TableName: this.testsTableName,
+                                    Item: {
+                                        ...mapTestItemToDb(runId, getTtl(this.ttl), test, status),
+                                        [Fields.Report]: recorded.report,
+                                    },
+                                },
+                            },
+                        ],
+                    }),
+                );
+                return;
+            } catch (error) {
+                const isConflict =
+                    error instanceof TransactionCanceledException &&
+                    error.CancellationReasons?.some((reason) => reason.Code === 'ConditionalCheckFailed');
+                if (!isConflict || attempt >= MAX_RECORD_ATTEMPTS) throw error;
+            }
+        }
+    }
+
+    /** Conditional on the version read, or on the item still missing, so a concurrent write cancels the transaction */
+    private writeTestInfo(
+        testId: string,
+        stored: TestInfoItem | undefined,
+        ema: number,
+        history: TestInfoItem[Fields.History],
+    ): TransactItem {
+        if (!stored) {
+            return {
+                Put: {
+                    TableName: this.testsTableName,
+                    Item: {
+                        [Fields.Id]: testId,
+                        [Fields.Order]: 0,
+                        [Fields.Created]: Date.now(),
+                        [Fields.EMA]: ema,
+                        [Fields.History]: history,
+                        [Fields.Ttl]: getTtl(this.ttl),
+                        [Fields.Version]: 1,
+                    },
+                    ConditionExpression: 'attribute_not_exists(#pk)',
+                    ExpressionAttributeNames: { '#pk': Fields.Id },
+                },
+            };
+        }
+        return {
+            Update: {
+                TableName: this.testsTableName,
+                Key: { [Fields.Id]: testId, [Fields.Order]: 0 },
+                UpdateExpression: 'SET #h = :h, #ttl = :ttl, #v = #v + :inc, #ema = :ema',
+                ConditionExpression: '#v = :v',
+                ExpressionAttributeNames: {
+                    '#h': Fields.History,
+                    '#ttl': Fields.Ttl,
+                    '#v': Fields.Version,
+                    '#ema': Fields.EMA,
+                },
+                ExpressionAttributeValues: {
+                    ':h': history,
+                    ':ttl': getTtl(this.ttl),
+                    ':ema': ema,
+                    ':v': stored[Fields.Version],
+                    ':inc': 1,
+                },
+            },
+        };
+    }
+
+    private async getTestInfo(testId: string): Promise<TestInfoItem | undefined> {
+        const { Item } = await this.connection.docClient.send(
+            new GetCommand({
+                TableName: this.testsTableName,
+                Key: { [Fields.Id]: testId, [Fields.Order]: 0 },
+            }),
+        );
+        return Item as TestInfoItem | undefined;
+    }
+}
+
+function toTestHistory(stored: TestInfoItem): TestHistory {
+    return {
+        ema: stored[Fields.EMA],
+        history: stored[Fields.History].map((item) => ({
+            duration: item[Fields.Duration],
+            updated: item[Fields.Updated],
+            status: item[Fields.Status] as TestStatus,
+        })),
+    };
 }

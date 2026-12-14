@@ -1,10 +1,10 @@
 import { injectable, inject } from 'inversify';
-import type { ShardHandler, TestRunContext, TestShard } from '@playwright-orchestrator/core';
+import type { RecordResult, ShardHandler, TestRunContext, TestShard } from '@playwright-orchestrator/core';
 import { getAliveUntil, getDeadShardIds, RunStatus, SYMBOLS, TestStatus } from '@playwright-orchestrator/core';
 import type { TestItem, TestRunConfig } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
 import { MySQLPool } from './mysql-pool.js';
-import { RowDataPacket } from 'mysql2/promise';
+import { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { MYSQL_CONFIG, MYSQL_POOL } from './symbols.js';
 
 interface Test extends RowDataPacket {
@@ -23,10 +23,24 @@ interface Run extends RowDataPacket {
     shards: Record<string, TestShard>;
 }
 
+interface TestInfo extends RowDataPacket {
+    id: number;
+    ema: number;
+}
+
+interface HistoryRow extends RowDataPacket {
+    id: number;
+    status: number;
+    duration: number;
+    updated: number;
+}
+
 @injectable()
 export class MySQLShardHandler implements ShardHandler {
     private readonly configTable: string;
     private readonly testsTable: string;
+    private readonly testInfoTable: string;
+    private readonly testInfoHistoryTable: string;
 
     constructor(
         @inject(MYSQL_CONFIG) { tableNamePrefix }: CreateArgs,
@@ -35,6 +49,8 @@ export class MySQLShardHandler implements ShardHandler {
     ) {
         this.configTable = `${tableNamePrefix}_test_runs`;
         this.testsTable = `${tableNamePrefix}_tests`;
+        this.testInfoTable = `${tableNamePrefix}_tests_info`;
+        this.testInfoHistoryTable = `${tableNamePrefix}_tests_info_history`;
     }
 
     async claimNextTest(project?: string): Promise<TestItem | undefined> {
@@ -200,5 +216,83 @@ export class MySQLShardHandler implements ShardHandler {
             remainingCount: Math.max(0, rows[0].config.remainingCount ?? 0),
             remainingTime: Math.max(0, rows[0].config.remainingTime ?? 0),
         };
+    }
+
+    async recordTestResult(test: TestItem, record: RecordResult): Promise<void> {
+        const { runId } = this.runContext;
+        await this.pool.transaction(
+            async (connection) => {
+                const { id, ema } = await this.lockTestInfo(connection, test.testId);
+                const [rows] = await connection.query<HistoryRow[]>({
+                    sql: `SELECT id, status, duration, UNIX_TIMESTAMP(updated) * 1000 AS updated
+                      FROM ?? WHERE test_info_id = ? ORDER BY id`,
+                    values: [this.testInfoHistoryTable, id],
+                });
+                const history = rows.map(({ status, duration, updated }) => ({
+                    status: status as TestStatus,
+                    duration,
+                    updated: +updated,
+                }));
+                const recorded = record({ ema, history });
+                await connection.query({
+                    sql: `UPDATE ?? SET ema = ? WHERE id = ?`,
+                    values: [this.testInfoTable, recorded.ema, id],
+                });
+                if (rows.length > 0) {
+                    await connection.query({
+                        sql: `DELETE FROM ?? WHERE id IN (?)`,
+                        values: [this.testInfoHistoryTable, rows.map((row) => row.id)],
+                    });
+                }
+                if (recorded.history.length > 0) {
+                    await connection.query({
+                        sql: `INSERT INTO ?? (status, duration, updated, test_info_id) VALUES ${recorded.history
+                            .map(() => '(?, ?, FROM_UNIXTIME(? / 1000), ?)')
+                            .join(', ')}`,
+                        values: [
+                            this.testInfoHistoryTable,
+                            ...recorded.history.flatMap((item) => [item.status, item.duration, item.updated, id]),
+                        ],
+                    });
+                }
+                await connection.query({
+                    sql: `UPDATE ?? SET status = ?, updated = CURRENT_TIMESTAMP, report = ?
+                      WHERE run_id = UUID_TO_BIN(?) AND order_num = ?`,
+                    values: [
+                        this.testsTable,
+                        recorded.report.status,
+                        JSON.stringify(recorded.report),
+                        runId,
+                        test.order,
+                    ],
+                });
+            },
+            { readCommitted: true },
+        );
+    }
+
+    private async lockTestInfo(connection: PoolConnection, testId: string): Promise<TestInfo> {
+        const id = (await this.findTestInfoId(connection, testId)) ?? (await this.insertTestInfo(connection, testId));
+        const [[testInfo]] = await connection.query<TestInfo[]>({
+            sql: `SELECT id, ema FROM ?? WHERE id = ? FOR UPDATE`,
+            values: [this.testInfoTable, id],
+        });
+        return testInfo;
+    }
+
+    private async findTestInfoId(connection: PoolConnection, testId: string): Promise<number | undefined> {
+        const [[testInfo]] = await connection.query<TestInfo[]>({
+            sql: `SELECT id FROM ?? WHERE name = ?`,
+            values: [this.testInfoTable, testId],
+        });
+        return testInfo?.id;
+    }
+
+    private async insertTestInfo(connection: PoolConnection, testId: string): Promise<number> {
+        await connection.query({
+            sql: `INSERT IGNORE INTO ?? (name, ema) VALUES (?, 0)`,
+            values: [this.testInfoTable, testId],
+        });
+        return (await this.findTestInfoId(connection, testId))!;
     }
 }

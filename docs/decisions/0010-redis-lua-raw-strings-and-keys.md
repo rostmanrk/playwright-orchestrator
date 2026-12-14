@@ -20,7 +20,7 @@ Three problems with the scripts were found later:
 
 ## Decision
 
-[redis-shard-handler.ts](../../packages/redis/src/redis-shard-handler.ts) and [redis-adapter.ts](../../packages/redis/src/redis-adapter.ts) follow these rules:
+[redis-shard-handler.ts](../../packages/redis/src/redis-shard-handler.ts) and [redis-report-reader.ts](../../packages/redis/src/redis-report-reader.ts) follow these rules:
 
 - Every key a script reads or writes is in `KEYS`, including the claimed hash, the claimed-shard hash and every project queue. `ARGV` holds only values (the TTL, the shard ID).
 - Items stay raw strings. A script pops an item, may `cjson.decode` it to read a field (the test ID, the `ema`), and stores or returns the original string. It never stores a re-encoded value.

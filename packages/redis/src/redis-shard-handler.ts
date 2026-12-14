@@ -1,11 +1,21 @@
 import { injectable, inject } from 'inversify';
-import type { ShardHandler, TestRunConfig, TestRunContext, TestShard } from '@playwright-orchestrator/core';
-import { getAliveUntil, getDeadShardIds, RunStatus, SYMBOLS } from '@playwright-orchestrator/core';
+import type {
+    HistoryItem,
+    RecordResult,
+    ShardHandler,
+    TestRunConfig,
+    TestRunContext,
+    TestShard,
+} from '@playwright-orchestrator/core';
+import { getAliveUntil, getDeadShardIds, RunStatus, SYMBOLS, TestStatus } from '@playwright-orchestrator/core';
 import type { TestItem } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
 import { RedisConnection } from './redis-connection.js';
 import { redisKeys, type RedisKeys } from './redis-keys.js';
 import { REDIS_CONFIG, REDIS_CONNECTION } from './symbols.js';
+import { WatchError } from 'redis';
+
+const MAX_RECORD_ATTEMPTS = 10;
 
 /**
  * Records a popped test in the run's hash of claimed tests (KEYS[1]), with the claiming shard in KEYS[2].
@@ -271,5 +281,55 @@ return 1`;
         const runKeys = this.keys.run(this.runContext.runId);
         const client = await this.connection.getClient();
         await client.multi().incrBy(runKeys.remainingCount, -1).incrByFloat(runKeys.remainingTime, -ema).exec();
+    }
+
+    async recordTestResult(test: TestItem, record: RecordResult): Promise<void> {
+        const client = await this.connection.getClient();
+        for (let attempt = 1; ; attempt++) {
+            try {
+                await client.executeIsolated((isolatedClient) => this.recordWatched(isolatedClient, test, record));
+                return;
+            } catch (error) {
+                if (!(error instanceof WatchError) || attempt >= MAX_RECORD_ATTEMPTS) throw error;
+            }
+        }
+    }
+
+    /** `exec` throws `WatchError` when another client changed the test history after it was read */
+    private async recordWatched(
+        client: Awaited<ReturnType<RedisConnection['getClient']>>,
+        test: TestItem,
+        record: RecordResult,
+    ): Promise<void> {
+        const historyKeys = this.keys.testHistory(test.testId);
+        const runKeys = this.keys.run(this.runContext.runId);
+        await client.watch([historyKeys.history, historyKeys.ema]);
+        const [ema, history] = await Promise.all([
+            client.get(historyKeys.ema),
+            client.lRange(historyKeys.history, 0, -1),
+        ]);
+        const recorded = record({
+            ema: +(ema ?? 0),
+            history: history.map((item) => JSON.parse(item) as HistoryItem),
+        });
+        const transaction = client.multi().del(historyKeys.history);
+        if (recorded.history.length > 0) {
+            transaction.rPush(
+                historyKeys.history,
+                recorded.history.map((item) => JSON.stringify(item)),
+            );
+        }
+        transaction
+            .expire(historyKeys.history, this.ttl)
+            .set(historyKeys.ema, recorded.ema, { EX: this.ttl })
+            .set(historyKeys.fails, recorded.report.fails, { EX: this.ttl })
+            .hSet(runKeys.reports, test.testId, JSON.stringify(recorded.report))
+            .expire(runKeys.reports, this.ttl)
+            .hDel(runKeys.claimed, test.testId)
+            .hDel(runKeys.claimedShards, test.testId);
+        if (recorded.report.status === TestStatus.Failed) {
+            transaction.rPush(runKeys.failed, JSON.stringify(test));
+        }
+        await transaction.exec();
     }
 }

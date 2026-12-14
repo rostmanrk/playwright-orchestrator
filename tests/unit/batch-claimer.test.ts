@@ -17,6 +17,7 @@ function setup() {
         heartbeat: vi.fn(),
         claimNextTest: vi.fn().mockResolvedValue(undefined),
         getRemainingCounters: vi.fn(),
+        recordTestResult: vi.fn(),
     };
     const claimer = new BatchClaimer(shardHandler);
     return { claimer, shardHandler };
