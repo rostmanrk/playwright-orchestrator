@@ -4,6 +4,39 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@commander-js/extra-typings':
+      specifier: ^13.1.0
+      version: 13.1.0
+    '@types/pg':
+      specifier: ^8.23.1
+      version: 8.23.1
+    '@types/proper-lockfile':
+      specifier: ^4.1.4
+      version: 4.1.4
+    commander:
+      specifier: ^13.1.0
+      version: 13.1.0
+    inversify:
+      specifier: ^8.3.0
+      version: 8.3.1
+    mysql2:
+      specifier: ^3.24.6
+      version: 3.26.6
+    pg:
+      specifier: ^8.23.1
+      version: 8.23.1
+    proper-lockfile:
+      specifier: ^4.1.2
+      version: 4.1.2
+    reflect-metadata:
+      specifier: ^0.2.2
+      version: 0.2.2
+    uuid:
+      specifier: ^14.0.0
+      version: 14.0.3
+
 overrides:
   '@playwright-orchestrator/core': workspace:*
   '@playwright-orchestrator/dynamo-db': workspace:*
@@ -25,7 +58,7 @@ importers:
   .:
     devDependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.1.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@eslint/js':
         specifier: ^10.0.1
@@ -67,13 +100,13 @@ importers:
         specifier: ^22.10.2
         version: 22.20.8
       '@types/pg':
-        specifier: ^8.23.1
+        specifier: 'catalog:'
         version: 8.23.1
       '@types/proper-lockfile':
-        specifier: ^4.1.4
+        specifier: 'catalog:'
         version: 4.1.4
       commander:
-        specifier: ^13.1.0
+        specifier: 'catalog:'
         version: 13.1.0
       esbuild:
         specifier: ^0.28.1
@@ -88,13 +121,13 @@ importers:
         specifier: ^17.13.0
         version: 17.15.0
       inversify:
-        specifier: ^8.3.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       mysql2:
-        specifier: ^3.24.6
+        specifier: 'catalog:'
         version: 3.26.6(@types/node@22.20.8)
       pg:
-        specifier: ^8.23.1
+        specifier: 'catalog:'
         version: 8.23.1
       playwright:
         specifier: ^1.64.1
@@ -103,10 +136,10 @@ importers:
         specifier: 3.4.2
         version: 3.4.2
       proper-lockfile:
-        specifier: ^4.1.2
+        specifier: 'catalog:'
         version: 4.1.2
       reflect-metadata:
-        specifier: ^0.2.2
+        specifier: 'catalog:'
         version: 0.2.2
       testcontainers:
         specifier: ^12.0.0
@@ -136,7 +169,7 @@ importers:
         specifier: ^3.0.0
         version: 3.0.1
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/dynamo-db':
         specifier: workspace:*
@@ -166,10 +199,10 @@ importers:
         specifier: ^5.4.1
         version: 5.6.2
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       log-update:
         specifier: ^6.1.0
@@ -178,10 +211,10 @@ importers:
         specifier: ^1.64.1
         version: 1.66.0
       reflect-metadata:
-        specifier: ^0.2.2
+        specifier: 'catalog:'
         version: 0.2.2
       uuid:
-        specifier: ^14.0.0
+        specifier: 'catalog:'
         version: 14.0.3
 
   packages/dynamo-db:
@@ -193,114 +226,114 @@ importers:
         specifier: ^3.1085.0
         version: 3.1189.0(@aws-sdk/client-dynamodb@3.1189.0)
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.1.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
 
   packages/file:
     dependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       proper-lockfile:
-        specifier: 4.1.2
+        specifier: 'catalog:'
         version: 4.1.2
     devDependencies:
       '@types/proper-lockfile':
-        specifier: ^4.1.2
+        specifier: 'catalog:'
         version: 4.1.4
 
   packages/mongo:
     dependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       mongodb:
         specifier: ^7.10.0
         version: 7.10.0
       uuid:
-        specifier: ^14.0.0
+        specifier: 'catalog:'
         version: 14.0.3
 
   packages/mysql:
     dependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       mysql2:
-        specifier: ^3.24.6
+        specifier: 'catalog:'
         version: 3.26.6(@types/node@22.20.8)
 
   packages/pg:
     dependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       pg:
-        specifier: ^8.13.1
+        specifier: 'catalog:'
         version: 8.23.1
     devDependencies:
       '@types/pg':
-        specifier: ^8.11.0
+        specifier: 'catalog:'
         version: 8.23.1
 
   packages/redis:
     dependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       redis:
         specifier: ^4.7.0

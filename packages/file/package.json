@@ -13,14 +13,14 @@
         "dist"
     ],
     "dependencies": {
-        "@commander-js/extra-typings": "^13.0.0",
+        "@commander-js/extra-typings": "catalog:",
         "@playwright-orchestrator/core": "workspace:*",
-        "commander": "^13.0.0",
-        "inversify": "^8.0.0-beta.0",
-        "proper-lockfile": "4.1.2"
+        "commander": "catalog:",
+        "inversify": "catalog:",
+        "proper-lockfile": "catalog:"
     },
     "devDependencies": {
-        "@types/proper-lockfile": "^4.1.2"
+        "@types/proper-lockfile": "catalog:"
     },
     "main": "dist/index.js",
     "type": "module",

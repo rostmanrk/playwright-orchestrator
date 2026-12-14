@@ -25,14 +25,14 @@
     ],
     "dependencies": {
         "@actions/core": "^3.0.0",
-        "@commander-js/extra-typings": "^13.0.0",
+        "@commander-js/extra-typings": "catalog:",
         "boxen": "^8.0.1",
         "chalk": "^5.4.1",
-        "commander": "^13.0.0",
-        "inversify": "^8.0.0-beta.0",
+        "commander": "catalog:",
+        "inversify": "catalog:",
         "log-update": "^6.1.0",
-        "reflect-metadata": "^0.2.2",
-        "uuid": "^14.0.0"
+        "reflect-metadata": "catalog:",
+        "uuid": "catalog:"
     },
     "engines": {
         "node": ">=22.8.0"

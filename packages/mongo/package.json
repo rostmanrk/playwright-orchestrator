@@ -13,12 +13,12 @@
         "dist"
     ],
     "dependencies": {
-        "@commander-js/extra-typings": "^13.0.0",
+        "@commander-js/extra-typings": "catalog:",
         "@playwright-orchestrator/core": "workspace:*",
-        "commander": "^13.0.0",
-        "inversify": "^8.0.0-beta.0",
+        "commander": "catalog:",
+        "inversify": "catalog:",
         "mongodb": "^7.10.0",
-        "uuid": "^14.0.0"
+        "uuid": "catalog:"
     },
     "devDependencies": {},
     "main": "dist/index.js",
