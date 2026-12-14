@@ -2,7 +2,7 @@ import { inject, injectable } from 'inversify';
 import { SYMBOLS } from '../symbols.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
 import type { EnvironmentPart } from './environment-part.js';
-import { loadGlobalHookFn, type PlaywrightConfig } from '../helpers/playwright-config.js';
+import { getGlobalHookLoader, type GlobalTeardown, type PlaywrightConfig } from '../helpers/playwright-internals.js';
 
 @injectable()
 export class GlobalSetupManager {
@@ -13,8 +13,8 @@ export class GlobalSetupManager {
      * teardown files, also after a setup file failed.
      */
     start(playwrightConfig: PlaywrightConfig): EnvironmentPart<void> {
-        const hookLoader = Promise.resolve().then(() => loadGlobalHookFn());
-        const returnedTeardowns: (() => Promise<void> | void)[] = [];
+        const hookLoader = Promise.resolve().then(() => getGlobalHookLoader());
+        const returnedTeardowns: GlobalTeardown[] = [];
         const runSetups = async () => {
             const loadGlobalHook = await hookLoader;
             for (const file of playwrightConfig.globalSetups) {

@@ -4,7 +4,7 @@ import * as uuid from 'uuid';
 import { inject, injectable } from 'inversify';
 import type { TestRunConfig } from '../types/adapters.js';
 import { SYMBOLS } from '../symbols.js';
-import { loadPlaywrightConfig } from '../helpers/playwright-config.js';
+import { loadPlaywrightConfig } from '../helpers/playwright-internals.js';
 import type { PlaywrightCli } from '../helpers/playwright-cli.js';
 import { trackTempFile } from '../helpers/temp-files.js';
 import { toError } from '../helpers/error.js';

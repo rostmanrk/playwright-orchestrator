@@ -9,14 +9,15 @@ import type { BrowserManager } from '../../packages/core/src/runner/browser-mana
 import type { WebServerManager } from '../../packages/core/src/runner/web-server-manager.js';
 import type { GlobalSetupManager } from '../../packages/core/src/runner/global-setup-manager.js';
 import type { SetupProjectManager } from '../../packages/core/src/runner/setup-project-manager.js';
-import { loadPlaywrightConfig, type PlaywrightConfig } from '../../packages/core/src/helpers/playwright-config.js';
+import type { FullConfig } from 'playwright/test';
+import { loadPlaywrightConfig, type PlaywrightConfig } from '../../packages/core/src/helpers/playwright-internals.js';
 import type { PlaywrightCli } from '../../packages/core/src/helpers/playwright-cli.js';
 import { makeConfig } from '../utils/factories.js';
 
-vi.mock('../../packages/core/src/helpers/playwright-config.js', () => ({ loadPlaywrightConfig: vi.fn() }));
+vi.mock('../../packages/core/src/helpers/playwright-internals.js', () => ({ loadPlaywrightConfig: vi.fn() }));
 
 const playwrightConfig: PlaywrightConfig = {
-    config: {},
+    config: {} as FullConfig,
     configDir: '',
     globalSetups: [],
     globalTeardowns: [],
