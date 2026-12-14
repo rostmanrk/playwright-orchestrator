@@ -3,7 +3,7 @@ import { program } from './program.js';
 import { loadPlugins } from '../helpers/plugin.js';
 import { handle } from './command-hoc.js';
 import { Option } from '@commander-js/extra-typings';
-import type { TestRunCreator } from '../adapters/test-run-creator.js';
+import { TestRunCreator } from '../adapters/test-run-creator.js';
 import { SYMBOLS } from '../symbols.js';
 import { pick } from '../helpers/pick.js';
 import { BatchMode, Grouping } from '../types/adapters.js';
@@ -52,6 +52,7 @@ export default async () => {
                     await register(container, options);
                     container.bind<PlaywrightCli>(SYMBOLS.PlaywrightCli).to(NodePlaywrightCli).inSingletonScope();
                     container.bind(SYMBOLS.RunInfoLoader).to(PlaywrightRunInfoLoader).inSingletonScope();
+                    container.bind<TestRunCreator>(SYMBOLS.TestRunCreator).to(TestRunCreator).inSingletonScope();
                     const creator = container.get<TestRunCreator>(SYMBOLS.TestRunCreator);
                     const parsedOptions = {
                         ...pick(options, 'batchMode', 'grouping'),

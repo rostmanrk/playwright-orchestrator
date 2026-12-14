@@ -4,6 +4,7 @@ export const SYMBOLS = {
     RunInfoLoader: Symbol.for('RunInfoLoader'),
     ShardHandler: Symbol.for('ShardHandler'),
     TestRunCreator: Symbol.for('TestRunCreator'),
+    TestRunStore: Symbol.for('TestRunStore'),
     TestRunner: Symbol.for('TestRunner'),
     BrowserManager: Symbol.for('BrowserManager'),
     WebServerManager: Symbol.for('WebServerManager'),

@@ -1,6 +1,5 @@
-import { injectable, inject, injectFromBase } from 'inversify';
-import { BaseTestRunCreator } from '@playwright-orchestrator/core';
-import type { TestItem, TestRun, TestSortItem } from '@playwright-orchestrator/core';
+import { injectable, inject } from 'inversify';
+import type { TestItem, TestRun, TestRunStore, TestSortItem } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
 import { PutCommand, BatchWriteCommand, BatchGetCommand } from '@aws-sdk/lib-dynamodb';
 import { mapDbTestInfoToSortItem, mapTestItemToDb, getTtl, mapTestRunToDb } from './helpers.js';
@@ -10,8 +9,7 @@ import { DynamoDbConnection } from './dynamo-db-connection.js';
 import { DYNAMO_CONFIG, DYNAMO_CONNECTION } from './symbols.js';
 
 @injectable()
-@injectFromBase({ extendProperties: true, extendConstructorArguments: false })
-export class DynamoDbTestRunCreator extends BaseTestRunCreator {
+export class DynamoDbTestRunStore implements TestRunStore {
     private readonly testsTableName: string;
     private readonly ttl: number;
     private readonly connection: DynamoDbConnection;
@@ -20,28 +18,27 @@ export class DynamoDbTestRunCreator extends BaseTestRunCreator {
         @inject(DYNAMO_CONFIG) createArgs: CreateArgs,
         @inject(DYNAMO_CONNECTION) connection: DynamoDbConnection,
     ) {
-        super();
         this.connection = connection;
         this.testsTableName = `${createArgs.tableNamePrefix}-tests`;
         this.ttl = createArgs.ttl * 24 * 60 * 60;
     }
 
-    async loadTestInfos(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
+    async loadTestHistories(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
         const testInfos = await this.queryTestInfo(tests);
-        const foundTestMap = new Map<string, TestSortItem>();
+        const testHistories = new Map<string, TestSortItem>();
         for (const item of testInfos) {
-            foundTestMap.set(item[Fields.Id], mapDbTestInfoToSortItem(item));
+            testHistories.set(item[Fields.Id], mapDbTestInfoToSortItem(item));
         }
         for (const test of tests) {
-            if (!foundTestMap.has(test.testId)) {
+            if (!testHistories.has(test.testId)) {
                 const testInfo = await this.createNewTestInfoItem(test.testId);
-                foundTestMap.set(test.testId, mapDbTestInfoToSortItem(testInfo));
+                testHistories.set(test.testId, mapDbTestInfoToSortItem(testInfo));
             }
         }
-        return foundTestMap;
+        return testHistories;
     }
 
-    async saveRunData(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
+    async saveRun(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
         await this.connection.docClient.send(
             new PutCommand({
                 TableName: this.testsTableName,

@@ -5,7 +5,7 @@ import type { CreateArgs } from './create-args.js';
 import { DynamoDbAdapter } from './dynamo-db-adapter.js';
 import { DynamoDbShardHandler } from './dynamo-db-shard-handler.js';
 import { DynamoDbInitializer } from './dynamo-db-initializer.js';
-import { DynamoDbTestRunCreator } from './dynamo-db-test-run-creator.js';
+import { DynamoDbTestRunStore } from './dynamo-db-test-run-store.js';
 import { DynamoDbConnection } from './dynamo-db-connection.js';
 import { DYNAMO_CONFIG, DYNAMO_CONNECTION } from './symbols.js';
 
@@ -15,7 +15,7 @@ export function register(container: Container, options: CreateArgs): void {
     container.bind(SYMBOLS.Adapter).to(DynamoDbAdapter).inSingletonScope();
     container.bind(SYMBOLS.ShardHandler).to(DynamoDbShardHandler).inSingletonScope();
     container.bind(SYMBOLS.Initializer).to(DynamoDbInitializer).inSingletonScope();
-    container.bind(SYMBOLS.TestRunCreator).to(DynamoDbTestRunCreator).inSingletonScope();
+    container.bind(SYMBOLS.TestRunStore).to(DynamoDbTestRunStore).inSingletonScope();
 }
 
 export function createOptions(command: Command) {

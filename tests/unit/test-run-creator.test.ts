@@ -1,20 +1,21 @@
-import { describe, it, expect, vi } from 'vitest';
-import { BaseTestRunCreator } from '../../packages/core/src/adapters/base-test-run-creator.js';
+import { describe, it, expect } from 'vitest';
+import { TestRunCreator } from '../../packages/core/src/adapters/test-run-creator.js';
+import type { TestRunStore } from '../../packages/core/src/adapters/test-run-store.js';
 import type { TestItem, TestSortItem, TestRun, BaseOptions } from '../../packages/core/src/types/adapters.js';
 import { Grouping, BatchMode } from '../../packages/core/src/types/adapters.js';
-import type { Project, ReporterTestRun, ReporterTestRunInfo } from '../../packages/core/src/types/test-info.js';
+import type { Project, ReporterTestRun } from '../../packages/core/src/types/test-info.js';
 import { makeProject } from '../utils/factories.js';
 
-class TestableCreator extends BaseTestRunCreator {
-    testInfoMap: Map<string, TestSortItem> = new Map();
+class InMemoryTestRunStore implements TestRunStore {
+    readonly testHistories = new Map<string, TestSortItem>();
     savedTests: TestItem[] = [];
     savedRun?: TestRun;
 
-    loadTestInfos(_tests: TestItem[]): Promise<Map<string, TestSortItem>> {
-        return Promise.resolve(this.testInfoMap);
+    loadTestHistories(): Promise<Map<string, TestSortItem>> {
+        return Promise.resolve(this.testHistories);
     }
 
-    saveRunData(_runId: string, run: TestRun, tests: TestItem[]): Promise<void> {
+    saveRun(_runId: string, run: TestRun, tests: TestItem[]): Promise<void> {
         this.savedTests = tests;
         this.savedRun = run;
         return Promise.resolve();
@@ -57,12 +58,6 @@ function makeOptions(overrides: Partial<BaseOptions> = {}): BaseOptions {
     };
 }
 
-function makeCreator(runInfo: ReporterTestRunInfo): TestableCreator {
-    const creator = new TestableCreator();
-    (creator as any).runInfoLoader = { load: vi.fn().mockResolvedValue(runInfo) };
-    return creator;
-}
-
 type CreateRunParams = {
     projects?: Project[];
     args?: string[];
@@ -71,22 +66,24 @@ type CreateRunParams = {
     testInfos?: Record<string, TestSortItem>;
 };
 
-/** Creates a run from `entries` and returns the creator holding the saved run and tests */
+/** Creates a run from `entries` and returns the store holding the saved run and tests */
 async function createRun(
     entries: TestRunEntry[],
     { projects = [], args = [], options = {}, testInfos = {} }: CreateRunParams = {},
-): Promise<TestableCreator> {
-    const creator = makeCreator({ testRun: makeTestRun(entries), config: { workers: 1, projects } });
-    for (const [testId, testInfo] of Object.entries(testInfos)) creator.testInfoMap.set(testId, testInfo);
+): Promise<InMemoryTestRunStore> {
+    const store = new InMemoryTestRunStore();
+    for (const [testId, testInfo] of Object.entries(testInfos)) store.testHistories.set(testId, testInfo);
+    const runInfo = { testRun: makeTestRun(entries), config: { workers: 1, projects } };
+    const creator = new TestRunCreator({ load: () => Promise.resolve(runInfo) }, store);
     await creator.create({ runId: 'r', args, options: makeOptions(options) });
-    return creator;
+    return store;
 }
 
-const savedTestIds = (creator: TestableCreator) => creator.savedTests.map((test) => test.testId);
+const savedTestIds = (store: InMemoryTestRunStore) => store.savedTests.map((test) => test.testId);
 
-describe('BaseTestRunCreator sort order', () => {
+describe('TestRunCreator sort order', () => {
     it('sorts tests by EMA descending (highest ema = order 1)', async () => {
-        const creator = await createRun(
+        const store = await createRun(
             [
                 { file: 'a.spec.ts', title: 'test a' },
                 { file: 'b.spec.ts', title: 'test b' },
@@ -101,7 +98,7 @@ describe('BaseTestRunCreator sort order', () => {
             },
         );
 
-        expect(savedTestIds(creator)).toEqual([
+        expect(savedTestIds(store)).toEqual([
             '[chrome] b.spec.ts > test b', // 300
             '[chrome] c.spec.ts > test c', // 200
             '[chrome] a.spec.ts > test a', // 100
@@ -109,7 +106,7 @@ describe('BaseTestRunCreator sort order', () => {
     });
 
     it('failure adjustment boosts sort value: ema=100, fails=5, window=10 → adjusted=150 > ema=130', async () => {
-        const creator = await createRun(
+        const store = await createRun(
             [
                 { file: 'a.spec.ts', title: 'test a' },
                 { file: 'b.spec.ts', title: 'test b' },
@@ -124,11 +121,11 @@ describe('BaseTestRunCreator sort order', () => {
             },
         );
 
-        expect(creator.savedTests[0].testId).toBe('[chrome] a.spec.ts > test a'); // 150 > 130
+        expect(store.savedTests[0].testId).toBe('[chrome] a.spec.ts > test a'); // 150 > 130
     });
 
     it('order field is 1-indexed and ascending in result array', async () => {
-        const creator = await createRun(
+        const store = await createRun(
             [
                 { file: 'a.spec.ts', title: 'test' },
                 { file: 'b.spec.ts', title: 'test' },
@@ -141,18 +138,41 @@ describe('BaseTestRunCreator sort order', () => {
             },
         );
 
-        expect(creator.savedTests.map((test) => test.order)).toEqual([1, 2]);
+        expect(store.savedTests.map((test) => test.order)).toEqual([1, 2]);
+    });
+
+    it('keeps tests with the same sort value in the order Playwright listed them', async () => {
+        const store = await createRun(
+            [
+                { file: 'a.spec.ts', title: 'first' },
+                { file: 'a.spec.ts', title: 'second' },
+                { file: 'a.spec.ts', title: 'third' },
+            ],
+            {
+                testInfos: {
+                    '[chrome] a.spec.ts > first': { ema: 100, fails: 0 },
+                    '[chrome] a.spec.ts > second': { ema: 100, fails: 0 },
+                    '[chrome] a.spec.ts > third': { ema: 100, fails: 0 },
+                },
+            },
+        );
+
+        expect(store.savedTests.map((test) => [test.testId, test.order])).toEqual([
+            ['[chrome] a.spec.ts > first', 1],
+            ['[chrome] a.spec.ts > second', 2],
+            ['[chrome] a.spec.ts > third', 3],
+        ]);
     });
 });
 
 /** Creates a run with project grouping and returns each test's sort value by its `[project] file > title` ID. */
 async function getEstimates(entries: TestRunEntry[], history: Record<string, number>) {
     const testInfos = Object.fromEntries(Object.entries(history).map(([testId, ema]) => [testId, { ema, fails: 0 }]));
-    const creator = await createRun(entries, { testInfos });
-    return Object.fromEntries(creator.savedTests.map((test) => [test.testId, test.ema]));
+    const store = await createRun(entries, { testInfos });
+    return Object.fromEntries(store.savedTests.map((test) => [test.testId, test.ema]));
 }
 
-describe('BaseTestRunCreator estimates for tests with no history', () => {
+describe('TestRunCreator estimates for tests with no history', () => {
     it('uses the timeout when no test has history', async () => {
         const estimates = await getEstimates([{ file: 'a.spec.ts', title: 'new', timeout: 7000 }], {});
         expect(estimates['[chrome] a.spec.ts > new']).toBe(7000);
@@ -229,7 +249,7 @@ describe('BaseTestRunCreator estimates for tests with no history', () => {
     });
 });
 
-describe('BaseTestRunCreator duplicate ID validation', () => {
+describe('TestRunCreator duplicate ID validation', () => {
     it('throws when two tests produce the same testId', async () => {
         const annotations = [{ type: '@playwright-orchestrator/id', description: 'dup' }];
 
@@ -242,25 +262,25 @@ describe('BaseTestRunCreator duplicate ID validation', () => {
     });
 });
 
-describe('BaseTestRunCreator grouping modes', () => {
+describe('TestRunCreator grouping modes', () => {
     const entries: TestRunEntry[] = [{ file: 'a.spec.ts', title: 'test a', projects: ['chrome', 'firefox'] }];
 
     it('grouping=test: single TestItem with both projects merged', async () => {
-        const creator = await createRun(entries, { options: { grouping: Grouping.Test } });
+        const store = await createRun(entries, { options: { grouping: Grouping.Test } });
 
-        expect(creator.savedTests).toHaveLength(1);
-        expect(creator.savedTests[0].meta.projects).toEqual(['chrome', 'firefox']);
-        expect(creator.savedTests[0].testId).toBe('a.spec.ts > test a'); // no project prefix
+        expect(store.savedTests).toHaveLength(1);
+        expect(store.savedTests[0].meta.projects).toEqual(['chrome', 'firefox']);
+        expect(store.savedTests[0].testId).toBe('a.spec.ts > test a'); // no project prefix
     });
 
     it('grouping=project: one TestItem per project', async () => {
-        const creator = await createRun(entries, { options: { grouping: Grouping.Project } });
+        const store = await createRun(entries, { options: { grouping: Grouping.Project } });
 
-        expect(savedTestIds(creator).sort()).toEqual(['[chrome] a.spec.ts > test a', '[firefox] a.spec.ts > test a']);
+        expect(savedTestIds(store).sort()).toEqual(['[chrome] a.spec.ts > test a', '[firefox] a.spec.ts > test a']);
     });
 });
 
-describe('BaseTestRunCreator infrastructure project filtering', () => {
+describe('TestRunCreator infrastructure project filtering', () => {
     const projects: Project[] = [
         makeProject('setup'),
         makeProject('teardown'),
@@ -268,7 +288,7 @@ describe('BaseTestRunCreator infrastructure project filtering', () => {
     ];
 
     it('filters out tests from dependency/teardown projects', async () => {
-        const creator = await createRun(
+        const store = await createRun(
             [
                 { file: 'setup.spec.ts', title: 'setup', projects: ['setup'] },
                 { file: 'teardown.spec.ts', title: 'teardown', projects: ['teardown'] },
@@ -277,31 +297,31 @@ describe('BaseTestRunCreator infrastructure project filtering', () => {
             { projects },
         );
 
-        expect(savedTestIds(creator)).toEqual(['[chromium] a.spec.ts > test a']);
+        expect(savedTestIds(store)).toEqual(['[chromium] a.spec.ts > test a']);
     });
 
     it('strips infrastructure projects from mixed-project tests', async () => {
-        const creator = await createRun([{ file: 'a.spec.ts', title: 'test a', projects: ['setup', 'chromium'] }], {
+        const store = await createRun([{ file: 'a.spec.ts', title: 'test a', projects: ['setup', 'chromium'] }], {
             projects,
         });
 
-        expect(creator.savedTests).toHaveLength(1);
-        expect(creator.savedTests[0].meta.projects).toEqual(['chromium']);
+        expect(store.savedTests).toHaveLength(1);
+        expect(store.savedTests[0].meta.projects).toEqual(['chromium']);
     });
 
     it('keeps all tests when no dependencies are configured', async () => {
-        const creator = await createRun([{ file: 'a.spec.ts', title: 'test a', projects: ['chromium'] }], {
+        const store = await createRun([{ file: 'a.spec.ts', title: 'test a', projects: ['chromium'] }], {
             projects: [makeProject('chromium')],
         });
 
-        expect(creator.savedTests).toHaveLength(1);
+        expect(store.savedTests).toHaveLength(1);
     });
 });
 
-describe('BaseTestRunCreator cleanArgs', () => {
+describe('TestRunCreator cleanArgs', () => {
     async function getArgs(args: string[]): Promise<string[]> {
-        const creator = await createRun([{ file: 'a.spec.ts', title: 'test a' }], { args });
-        return creator.savedRun!.config.args;
+        const store = await createRun([{ file: 'a.spec.ts', title: 'test a' }], { args });
+        return store.savedRun!.config.args;
     }
 
     it('strips leading positional args before first -- flag', async () => {

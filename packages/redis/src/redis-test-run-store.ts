@@ -1,6 +1,6 @@
-import { injectable, inject, injectFromBase } from 'inversify';
-import { BaseTestRunCreator, Grouping, RunStatus } from '@playwright-orchestrator/core';
-import type { TestItem, TestRun, TestSortItem } from '@playwright-orchestrator/core';
+import { injectable, inject } from 'inversify';
+import { Grouping, RunStatus } from '@playwright-orchestrator/core';
+import type { TestItem, TestRun, TestRunStore, TestSortItem } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
 import { RedisConnection } from './redis-connection.js';
 import { redisKeys, type RedisKeys } from './redis-keys.js';
@@ -8,8 +8,7 @@ import { SetOptions } from 'redis';
 import { REDIS_CONFIG, REDIS_CONNECTION } from './symbols.js';
 
 @injectable()
-@injectFromBase({ extendProperties: true, extendConstructorArguments: false })
-export class RedisTestRunCreator extends BaseTestRunCreator {
+export class RedisTestRunStore implements TestRunStore {
     private readonly keys: RedisKeys;
     private readonly ttl: number;
     private readonly connection: RedisConnection;
@@ -18,13 +17,12 @@ export class RedisTestRunCreator extends BaseTestRunCreator {
         @inject(REDIS_CONFIG) { namePrefix, ttl }: CreateArgs,
         @inject(REDIS_CONNECTION) connection: RedisConnection,
     ) {
-        super();
         this.keys = redisKeys(namePrefix);
         this.ttl = ttl * 24 * 60 * 60;
         this.connection = connection;
     }
 
-    async loadTestInfos(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
+    async loadTestHistories(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
         const client = await this.connection.getClient();
         const created = new Date().getTime();
         const ops = client.multi();
@@ -39,17 +37,17 @@ export class RedisTestRunCreator extends BaseTestRunCreator {
         const failsKeys = testHistoryKeys.map((historyKeys) => historyKeys.fails);
         const [emaValues, failsValues] = await Promise.all([client.mGet(emaKeys), client.mGet(failsKeys)]);
 
-        const testInfo = new Map<string, TestSortItem>();
+        const testHistories = new Map<string, TestSortItem>();
         tests.forEach((test, i) => {
-            testInfo.set(test.testId, {
+            testHistories.set(test.testId, {
                 ema: +(emaValues[i] ?? 0),
                 fails: +(failsValues[i] ?? 0),
             });
         });
-        return testInfo;
+        return testHistories;
     }
 
-    async saveRunData(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
+    async saveRun(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
         const client = await this.connection.getClient();
         const runKeys = this.keys.run(runId);
         const setOptions: SetOptions = { EX: this.ttl };

@@ -5,7 +5,7 @@ import type { CreateArgs } from './create-args.js';
 import { MySQLAdapter } from './mysql-adapter.js';
 import { MySQLShardHandler } from './mysql-shard-handler.js';
 import { MySQLInitializer } from './mysql-initializer.js';
-import { MySQLTestRunCreator } from './mysql-test-run-creator.js';
+import { MySQLTestRunStore } from './mysql-test-run-store.js';
 import { MySQLPool } from './mysql-pool.js';
 import { readFile } from 'node:fs/promises';
 import { MYSQL_CONFIG, MYSQL_POOL } from './symbols.js';
@@ -25,7 +25,7 @@ export async function register(container: Container, options: CreateArgs): Promi
     container.bind(SYMBOLS.Adapter).to(MySQLAdapter).inSingletonScope();
     container.bind(SYMBOLS.ShardHandler).to(MySQLShardHandler).inSingletonScope();
     container.bind(SYMBOLS.Initializer).to(MySQLInitializer).inSingletonScope();
-    container.bind(SYMBOLS.TestRunCreator).to(MySQLTestRunCreator).inSingletonScope();
+    container.bind(SYMBOLS.TestRunStore).to(MySQLTestRunStore).inSingletonScope();
 }
 
 export function createOptions(command: Command) {

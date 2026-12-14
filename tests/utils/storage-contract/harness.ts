@@ -16,7 +16,7 @@ import { recordResult } from '../../../packages/core/src/adapters/result-recordi
 import type { Initializer } from '../../../packages/core/src/adapters/initializer.js';
 import type { RunInfoLoader } from '../../../packages/core/src/adapters/run-info-loader.js';
 import type { ShardHandler } from '../../../packages/core/src/adapters/shard-handler.js';
-import type { TestRunCreator } from '../../../packages/core/src/adapters/test-run-creator.js';
+import { TestRunCreator } from '../../../packages/core/src/adapters/test-run-creator.js';
 import { makeProject } from '../factories.js';
 
 interface PluginModule {
@@ -126,6 +126,7 @@ export function createHarness(getStorageOptions: () => string[]) {
         const container = await openContainer(runId, 'create', {});
         const loader: RunInfoLoader = { load: () => Promise.resolve(runInfo) };
         container.bind<RunInfoLoader>(SYMBOLS.RunInfoLoader).toConstantValue(loader);
+        container.bind<TestRunCreator>(SYMBOLS.TestRunCreator).to(TestRunCreator);
         await container.get<TestRunCreator>(SYMBOLS.TestRunCreator).create({
             runId,
             args: [],
