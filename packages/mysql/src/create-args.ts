@@ -8,4 +8,6 @@ export interface CreateArgs {
     sslPassphrase?: string;
     sslRejectUnauthorized?: boolean;
     sslVerifyServerCertificate?: boolean;
+    allowPublicKeyRetrieval?: boolean;
+    serverPublicKey?: string | Buffer;
 }

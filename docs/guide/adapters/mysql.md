@@ -23,19 +23,22 @@ npx playwright-orchestrator run mysql --run-id <run-id>
 
 ## Options
 
-| Option                            | Env variable                    | Description                                  | Type     | Default                   | Required? |
-| --------------------------------- | ------------------------------- | -------------------------------------------- | -------- | ------------------------- | --------- |
-| `--connection-string`             | `CONNECTION_STRING`             | Connection string                            | `string` | -                         | yes       |
-| `--table-name-prefix`             | `TABLE_NAME_PREFIX`             | Table(s) name prefix                         | `string` | `playwright_orchestrator` | no        |
-| `--ssl-profile`                   | `SSL_PROFILE`                   | The SSL profile overrides other SSL options. | `string` | -                         | no        |
-| `--ssl-ca`                        | `SSL_CA`                        | Path to the SSL CA file                      | `string` | -                         | no        |
-| `--ssl-cert`                      | `SSL_CERT`                      | Path to the certificate file                 | `string` | -                         | no        |
-| `--ssl-key`                       | `SSL_KEY`                       | Path to the SSL key file                     | `string` | -                         | no        |
-| `--ssl-passphrase`                | `SSL_PASSPHRASE`                | SSL passphrase                               | `string` | -                         | no        |
-| `--ssl-reject-unauthorized`       | `SSL_REJECT_UNAUTHORIZED`       | SSL reject unauthorized                      | -        | -                         | no        |
-| `--ssl-verify-server-certificate` | `SSL_VERIFY_SERVER_CERTIFICATE` | SSL verify server certificate                | -        | -                         | no        |
+| Option | Env variable | Description | Type | Default | Required? |
+| --- | --- | --- | --- | --- | --- |
+| `--connection-string` | `CONNECTION_STRING` | Connection string | `string` | - | yes |
+| `--table-name-prefix` | `TABLE_NAME_PREFIX` | Table(s) name prefix | `string` | `playwright_orchestrator` | no |
+| `--ssl-profile` | `SSL_PROFILE` | The SSL profile overrides other SSL options. | `string` | - | no |
+| `--ssl-ca` | `SSL_CA` | Path to the SSL CA file | `string` | - | no |
+| `--ssl-cert` | `SSL_CERT` | Path to the certificate file | `string` | - | no |
+| `--ssl-key` | `SSL_KEY` | Path to the SSL key file | `string` | - | no |
+| `--ssl-passphrase` | `SSL_PASSPHRASE` | SSL passphrase | `string` | - | no |
+| `--ssl-reject-unauthorized` | `SSL_REJECT_UNAUTHORIZED` | SSL reject unauthorized | - | - | no |
+| `--ssl-verify-server-certificate` | `SSL_VERIFY_SERVER_CERTIFICATE` | SSL verify server certificate | - | - | no |
+| `--server-public-key` | `SERVER_PUBLIC_KEY` | Path to the server's RSA public key file | `string` | - | no |
+| `--allow-public-key-retrieval` | `ALLOW_PUBLIC_KEY_RETRIEVAL` | Allow fetching the server's RSA public key | - | - | no |
 
 ## Notes
 
 - `init` creates the tables and needs permission to create them. Run it once, and again after an upgrade that the [Migration guide](../migration.md) lists: it also applies schema migrations.
 - `create`, `run` and `create-report` only need read and write access to the tables.
+- MySQL 8 signs in with `caching_sha2_password` by default, which needs the server's RSA public key when the connection has no TLS. Prefer TLS (the `--ssl-*` options), then `--server-public-key`. `--allow-public-key-retrieval` fetches the key from the server, so someone on the network path could swap it and recover the password.

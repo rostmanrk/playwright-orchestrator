@@ -20,6 +20,9 @@ export async function register(container: Container, options: CreateArgs): Promi
     if (options.sslKey) {
         options.sslKey = await readFile(options.sslKey);
     }
+    if (options.serverPublicKey) {
+        options.serverPublicKey = await readFile(options.serverPublicKey);
+    }
     container.bind(MYSQL_CONFIG).toConstantValue(options);
     container.bind(MYSQL_POOL).to(MySQLPool).inSingletonScope();
     container.bind(SYMBOLS.Adapter).to(MySQLAdapter).inSingletonScope();
@@ -50,6 +53,18 @@ export function createOptions(command: Command) {
             new Option('--ssl-verify-server-certificate', 'SSL verify server certificate').env(
                 'SSL_VERIFY_SERVER_CERTIFICATE',
             ),
+        )
+        .addOption(
+            new Option(
+                '--server-public-key <string>',
+                "Path to the server's RSA public key, for caching_sha2_password without TLS",
+            ).env('SERVER_PUBLIC_KEY'),
+        )
+        .addOption(
+            new Option(
+                '--allow-public-key-retrieval',
+                "Fetch the server's RSA public key without TLS. Anyone on the network path can then recover the password",
+            ).env('ALLOW_PUBLIC_KEY_RETRIEVAL'),
         );
 }
 
