@@ -33,6 +33,18 @@ export function defineClaimingContract({ defineTests, createRun, openShard }: Ha
             expect(await shard.counters()).toEqual({ remainingCount: 0, remainingTime: 0 });
         });
 
+        it('hands out tests with the same EMA in the order Playwright listed them', async () => {
+            const { runInfo, id } = defineTests([
+                { title: 'first', timeout: 1000 },
+                { title: 'second', timeout: 1000 },
+                { title: 'third', timeout: 1000 },
+            ]);
+            const shard = await openShard(await createRun(runInfo), 'shard');
+            await shard.start();
+
+            expect(ids(await shard.claimAll())).toEqual([id('first'), id('second'), id('third')]);
+        });
+
         it('never hands one test to two shards', async () => {
             const titles = Array.from({ length: 20 }, (_, index) => `test ${index}`);
             const { runInfo, id } = defineTests(titles.map((title) => ({ title, timeout: 1000 })));
