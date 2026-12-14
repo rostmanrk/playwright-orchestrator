@@ -20,7 +20,7 @@ export function defineResultsContract({ defineTests, createRun, openShard }: Har
             await shard.save(test, status, duration);
             const savedTo = Date.now();
             await shard.finish();
-            const report = await shard.adapter.getReportData(runId);
+            const report = await shard.reportReader.getReportData(runId);
             rows.push({ row: report.tests[0], savedFrom, savedTo });
         }
         return rows;
@@ -86,7 +86,7 @@ export function defineResultsContract({ defineTests, createRun, openShard }: Har
             await shard.save((await shard.claim())!, TestStatus.Passed, 100);
             await shard.claim();
 
-            const report = await shard.adapter.getReportData(runId);
+            const report = await shard.reportReader.getReportData(runId);
 
             expect(report.runId).toBe(runId);
             expect(Object.keys(report.shards)).toEqual(['shard']);

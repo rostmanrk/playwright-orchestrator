@@ -5,7 +5,7 @@ import { BatchProcess } from '../../packages/core/src/runner/batch-process.js';
 import { BatchOutcome } from '../../packages/core/src/runner/batch-outcome.js';
 import { TestExecutionReporter, type BatchProgress } from '../../packages/core/src/runner/test-execution-reporter.js';
 import type { PlaywrightCli } from '../../packages/core/src/helpers/playwright-cli.js';
-import type { Adapter } from '../../packages/core/src/adapters/adapter.js';
+import type { ShardHandler } from '../../packages/core/src/adapters/shard-handler.js';
 import { EMPTY_TEST_HISTORY } from '../../packages/core/src/adapters/result-recording.js';
 import type { TestItem, TestRunConfig } from '../../packages/core/src/types/adapters.js';
 import { Grouping } from '../../packages/core/src/types/adapters.js';
@@ -78,7 +78,7 @@ function makeBatchConfig({ repeatEach = 1, ...overrides }: ConfigOverrides & { r
 }
 
 function makeBatchProcess() {
-    const adapter = { recordTestResult: vi.fn().mockResolvedValue(undefined) } as unknown as Adapter;
+    const shardHandler = { recordTestResult: vi.fn().mockResolvedValue(undefined) } as unknown as ShardHandler;
     const reporter = new TestExecutionReporter();
     const progress = { event: vi.fn<BatchProgress['event']>(), finish: vi.fn<BatchProgress['finish']>() };
     const startProgress = vi.spyOn(reporter, 'startBatch').mockReturnValue(progress);
@@ -91,17 +91,17 @@ function makeBatchProcess() {
             heartbeatInterval: 15_000,
             heartbeatTimeout: 60_000,
         },
-        adapter,
+        shardHandler,
         reporter,
     );
-    return { batchProcess, adapter, startProgress, progress, errors };
+    return { batchProcess, shardHandler, startProgress, progress, errors };
 }
 
 interface BatchOptions {
     config?: TestRunConfig;
     playwright?: ReturnType<typeof makePlaywrightCli>;
     signal?: AbortSignal;
-    /** Runs before the batch, e.g. to fake the adapter */
+    /** Runs before the batch, e.g. to fake the shard handler */
     setup?: (batch: ReturnType<typeof makeBatchProcess>) => void;
 }
 
@@ -127,8 +127,8 @@ async function runBatch(tests: TestItem[], options: BatchOptions = {}) {
 }
 
 /** The test and report row of the first result saved, recorded on a test with no history */
-function savedResult(adapter: Adapter) {
-    const [[, test, record]] = vi.mocked(adapter.recordTestResult).mock.calls;
+function savedResult(shardHandler: ShardHandler) {
+    const [[test, record]] = vi.mocked(shardHandler.recordTestResult).mock.calls;
     return { test, report: record(EMPTY_TEST_HISTORY).report };
 }
 
@@ -267,14 +267,14 @@ describe('BatchProcess — results', () => {
         const failed = makeTestItem('failed');
         const lines = [...reported({ testId: 'passed' }), ...reported({ testId: 'failed', ok: false })];
 
-        const { result, adapter, progress } = await runBatch([passed, failed], {
+        const { result, shardHandler, progress } = await runBatch([passed, failed], {
             playwright: makePlaywrightCli({ lines, exitCode: 1 }),
         });
 
-        expect(adapter.recordTestResult).toHaveBeenCalledTimes(2);
+        expect(shardHandler.recordTestResult).toHaveBeenCalledTimes(2);
         const saved = vi
-            .mocked(adapter.recordTestResult)
-            .mock.calls.map(([, test, record]) => [test.testId, record(EMPTY_TEST_HISTORY).report]);
+            .mocked(shardHandler.recordTestResult)
+            .mock.calls.map(([test, record]) => [test.testId, record(EMPTY_TEST_HISTORY).report]);
         expect(Object.fromEntries(saved)).toEqual({
             passed: expect.objectContaining({ status: TestStatus.Passed, duration: 100 }),
             failed: expect.objectContaining({ status: TestStatus.Failed, duration: 100 }),
@@ -293,12 +293,15 @@ describe('BatchProcess — results', () => {
         // Repeat 0 is still running and repeat 1 never starts when Playwright exits
         const lines = [JSON.stringify(makeEvent({ testId: 'partial', type: 'begin' }))];
 
-        const { result, adapter, progress, errors } = await runBatch([test], {
+        const { result, shardHandler, progress, errors } = await runBatch([test], {
             config: makeBatchConfig({ repeatEach: 2 }),
             playwright: makePlaywrightCli({ lines, exitCode: 137 }),
         });
 
-        expect(savedResult(adapter)).toEqual({ test, report: expect.objectContaining({ status: TestStatus.Failed }) });
+        expect(savedResult(shardHandler)).toEqual({
+            test,
+            report: expect.objectContaining({ status: TestStatus.Failed }),
+        });
         expect(result).toEqual({ outcomes: [expect.objectContaining({ unreported: true })] });
         expect(errors).toHaveBeenCalledWith(expect.stringMatching(/partial.*code 137/));
         expect(progress.finish).toHaveBeenCalledExactlyOnceWith(false, result.outcomes);
@@ -313,8 +316,8 @@ describe('BatchProcess — results', () => {
 
         const { result, progress } = startBatch([lost, saved], {
             playwright: makePlaywrightCli({ lines }),
-            setup: ({ adapter }) => {
-                vi.mocked(adapter.recordTestResult).mockImplementation((_runId, test) =>
+            setup: ({ shardHandler }) => {
+                vi.mocked(shardHandler.recordTestResult).mockImplementation((test) =>
                     test.testId === 'lost' ? Promise.reject(saveError) : slowSave.promise,
                 );
             },
@@ -333,15 +336,15 @@ describe('BatchProcess — results', () => {
             throw finishError;
         });
 
-        const { result, adapter, progress } = await runBatch([makeTestItem('foo')]);
+        const { result, shardHandler, progress } = await runBatch([makeTestItem('foo')]);
 
         expect(result).toEqual({ outcomes: [], error: finishError });
-        expect(adapter.recordTestResult).not.toHaveBeenCalled();
+        expect(shardHandler.recordTestResult).not.toHaveBeenCalled();
         expect(progress.finish).toHaveBeenCalledExactlyOnceWith(false, []);
     });
 
     it('returns the error without running Playwright when a test names a project the run does not have', async () => {
-        const { result, runs, adapter, startProgress } = await runBatch([
+        const { result, runs, shardHandler, startProgress } = await runBatch([
             makeTestItem('foo', { meta: { projects: ['webkit'] } }),
         ]);
 
@@ -350,7 +353,7 @@ describe('BatchProcess — results', () => {
             error: expect.objectContaining({ message: expect.stringContaining('webkit') }),
         });
         expect(runs).toEqual([]);
-        expect(adapter.recordTestResult).not.toHaveBeenCalled();
+        expect(shardHandler.recordTestResult).not.toHaveBeenCalled();
         expect(startProgress).not.toHaveBeenCalled();
     });
 
@@ -374,11 +377,11 @@ describe('BatchProcess — failures to start', () => {
     it('saves the tests as failed and returns the error when Playwright does not start, logging it', async () => {
         const error = new Error('spawn failed');
 
-        const { result, run, adapter, progress, errors } = await runBatch([makeTestItem('foo')], {
+        const { result, run, shardHandler, progress, errors } = await runBatch([makeTestItem('foo')], {
             playwright: makePlaywrightCli({ error }),
         });
 
-        expect(savedResult(adapter).report).toEqual(expect.objectContaining({ status: TestStatus.Failed }));
+        expect(savedResult(shardHandler).report).toEqual(expect.objectContaining({ status: TestStatus.Failed }));
         expect(result).toEqual({ outcomes: [expect.objectContaining({ status: TestStatus.Failed })], error });
         expect(errors).toHaveBeenCalledWith(expect.stringMatching(/foo did not run.*spawn failed/));
         expect(progress.finish).toHaveBeenCalledExactlyOnceWith(false, result.outcomes);
@@ -389,10 +392,10 @@ describe('BatchProcess — failures to start', () => {
         const error = new Error('disk full');
         vi.mocked(writeFile).mockRejectedValueOnce(error);
 
-        const { result, runs, adapter } = await runBatch([makeTestItem('foo')]);
+        const { result, runs, shardHandler } = await runBatch([makeTestItem('foo')]);
 
         expect(runs).toEqual([]);
-        expect(savedResult(adapter).report).toEqual(expect.objectContaining({ status: TestStatus.Failed }));
+        expect(savedResult(shardHandler).report).toEqual(expect.objectContaining({ status: TestStatus.Failed }));
         expect(result.error).toBe(error);
     });
 
@@ -413,8 +416,8 @@ describe('BatchProcess — failures to start', () => {
 
         const { result, progress } = await runBatch([makeTestItem('foo')], {
             playwright: makePlaywrightCli({ error: new Error('spawn failed') }),
-            setup: ({ adapter }) => {
-                vi.mocked(adapter.recordTestResult).mockRejectedValue(saveError);
+            setup: ({ shardHandler }) => {
+                vi.mocked(shardHandler.recordTestResult).mockRejectedValue(saveError);
             },
         });
 

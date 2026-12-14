@@ -1,6 +1,13 @@
 import { injectable, inject } from 'inversify';
-import type { ShardHandler, TestRunContext } from '@playwright-orchestrator/core';
-import { getAliveUntil, getDeadShardIds, RunStatus, SYMBOLS, TestStatus } from '@playwright-orchestrator/core';
+import type { RecordResult, ShardHandler, TestRunContext } from '@playwright-orchestrator/core';
+import {
+    EMPTY_TEST_HISTORY,
+    getAliveUntil,
+    getDeadShardIds,
+    RunStatus,
+    SYMBOLS,
+    TestStatus,
+} from '@playwright-orchestrator/core';
 import type { TestItem, TestRunConfig } from '@playwright-orchestrator/core';
 import { FileStore, type RunFiles } from './file-store.js';
 import { FILE_STORE } from './symbols.js';
@@ -120,6 +127,30 @@ export class FileShardHandler implements ShardHandler {
                 remainingCount: Math.max(0, config.remainingCount ?? 0),
                 remainingTime: Math.max(0, config.remainingTime ?? 0),
             };
+        });
+    }
+
+    async recordTestResult(test: TestItem, record: RecordResult): Promise<void> {
+        const { runId } = this.runContext;
+        const { report } = await this.store.withHistory(async (history) => {
+            const histories = await history.read();
+            const stored = histories[test.testId] ?? { ...EMPTY_TEST_HISTORY, created: Date.now() };
+            const recorded = record(stored);
+            histories[test.testId] = { created: stored.created, ema: recorded.ema, history: recorded.history };
+            await history.write(histories);
+            return recorded;
+        });
+        await this.store.withRunFiles(runId, ['results'], async (files) => {
+            const results = await files.read('results');
+            const otherResults = results.filter((result) => result.testId !== test.testId);
+            otherResults.push({ ...test, report });
+            await files.write('results', otherResults);
+        });
+        // A separate step: the queue lock cannot be taken while holding the results lock
+        await this.store.withRunFiles(runId, ['queue'], async (files) => {
+            const claimed = await files.read('claimed');
+            delete claimed[test.testId];
+            await files.write('claimed', claimed);
         });
     }
 }

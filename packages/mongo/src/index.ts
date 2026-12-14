@@ -2,7 +2,7 @@ import { Command, Option } from '@commander-js/extra-typings';
 import { Container } from 'inversify';
 import { SYMBOLS } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
-import { MongoDbAdapter } from './mongo-db-adapter.js';
+import { MongoReportReader } from './mongo-report-reader.js';
 import { MongoShardHandler } from './mongo-shard-handler.js';
 import { MongoInitializer } from './mongo-initializer.js';
 import { MongoTestRunStore } from './mongo-test-run-store.js';
@@ -12,7 +12,7 @@ import { MONGO_CONFIG, MONGO_CONNECTION } from './symbols.js';
 export function register(container: Container, options: CreateArgs): void {
     container.bind(MONGO_CONFIG).toConstantValue(options);
     container.bind(MONGO_CONNECTION).to(MongoConnection).inSingletonScope();
-    container.bind(SYMBOLS.Adapter).to(MongoDbAdapter).inSingletonScope();
+    container.bind(SYMBOLS.ReportReader).to(MongoReportReader).inSingletonScope();
     container.bind(SYMBOLS.ShardHandler).to(MongoShardHandler).inSingletonScope();
     container.bind(SYMBOLS.Initializer).to(MongoInitializer).inSingletonScope();
     container.bind(SYMBOLS.TestRunStore).to(MongoTestRunStore).inSingletonScope();

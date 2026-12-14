@@ -1,5 +1,4 @@
 export const SYMBOLS = {
-    Adapter: Symbol.for('Adapter'),
     Initializer: Symbol.for('Initializer'),
     RunInfoLoader: Symbol.for('RunInfoLoader'),
     ShardHandler: Symbol.for('ShardHandler'),
@@ -13,6 +12,7 @@ export const SYMBOLS = {
     RunContext: Symbol.for('RunContext'),
     GlobalSetupManager: Symbol.for('GlobalSetupManager'),
     SetupProjectManager: Symbol.for('SetupProjectManager'),
+    ReportReader: Symbol.for('ReportReader'),
     PlaywrightCli: Symbol.for('PlaywrightCli'),
     BatchProcess: Symbol.for('BatchProcess'),
     ShardEnvironment: Symbol.for('ShardEnvironment'),

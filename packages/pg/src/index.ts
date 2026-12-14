@@ -2,7 +2,7 @@ import { Command, Option } from '@commander-js/extra-typings';
 import { Container } from 'inversify';
 import { SYMBOLS } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
-import { PostgreSQLAdapter } from './pg-adapter.js';
+import { PgReportReader } from './pg-report-reader.js';
 import { PgShardHandler } from './pg-shard-handler.js';
 import { PgInitializer } from './pg-initializer.js';
 import { PgTestRunStore } from './pg-test-run-store.js';
@@ -22,7 +22,7 @@ export async function register(container: Container, options: CreateArgs): Promi
     }
     container.bind(PG_CONFIG).toConstantValue(options);
     container.bind(PG_POOL).to(PgPool).inSingletonScope();
-    container.bind(SYMBOLS.Adapter).to(PostgreSQLAdapter).inSingletonScope();
+    container.bind(SYMBOLS.ReportReader).to(PgReportReader).inSingletonScope();
     container.bind(SYMBOLS.ShardHandler).to(PgShardHandler).inSingletonScope();
     container.bind(SYMBOLS.Initializer).to(PgInitializer).inSingletonScope();
     container.bind(SYMBOLS.TestRunStore).to(PgTestRunStore).inSingletonScope();

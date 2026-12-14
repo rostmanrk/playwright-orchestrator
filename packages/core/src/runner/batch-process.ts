@@ -7,7 +7,7 @@ import type { TestItem, TestRunConfig, TestRunContext } from '../types/adapters.
 import type { TestReportEvent } from '../types/reporter.js';
 import { SYMBOLS } from '../symbols.js';
 import type { PlaywrightCli } from '../helpers/playwright-cli.js';
-import type { Adapter } from '../adapters/adapter.js';
+import type { ShardHandler } from '../adapters/shard-handler.js';
 import { recordResult } from '../adapters/result-recording.js';
 import { trackTempFile } from '../helpers/temp-files.js';
 import { buildTestList, canSelectWithTestList } from '../helpers/test-list.js';
@@ -40,7 +40,7 @@ interface RunningBatch {
 export class BatchProcess {
     constructor(
         @inject(SYMBOLS.RunContext) private readonly runContext: TestRunContext,
-        @inject(SYMBOLS.Adapter) private readonly adapter: Adapter,
+        @inject(SYMBOLS.ShardHandler) private readonly shardHandler: ShardHandler,
         @inject(SYMBOLS.TestExecutionReporter) private readonly reporter: TestExecutionReporter,
     ) {}
 
@@ -173,7 +173,7 @@ export class BatchProcess {
         }
         const historyItem = { status, duration, updated: Date.now() };
         const { historyWindow } = batch.config.options;
-        await this.adapter.recordTestResult(this.runContext.runId, test, (testHistory) =>
+        await this.shardHandler.recordTestResult(test, (testHistory) =>
             recordResult(testHistory, historyItem, historyWindow, test),
         );
     }

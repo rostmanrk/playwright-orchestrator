@@ -2,7 +2,7 @@ import { Command, Option } from '@commander-js/extra-typings';
 import { Container } from 'inversify';
 import { SYMBOLS } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
-import { DynamoDbAdapter } from './dynamo-db-adapter.js';
+import { DynamoDbReportReader } from './dynamo-db-report-reader.js';
 import { DynamoDbShardHandler } from './dynamo-db-shard-handler.js';
 import { DynamoDbInitializer } from './dynamo-db-initializer.js';
 import { DynamoDbTestRunStore } from './dynamo-db-test-run-store.js';
@@ -12,7 +12,7 @@ import { DYNAMO_CONFIG, DYNAMO_CONNECTION } from './symbols.js';
 export function register(container: Container, options: CreateArgs): void {
     container.bind(DYNAMO_CONFIG).toConstantValue(options);
     container.bind(DYNAMO_CONNECTION).to(DynamoDbConnection).inSingletonScope();
-    container.bind(SYMBOLS.Adapter).to(DynamoDbAdapter).inSingletonScope();
+    container.bind(SYMBOLS.ReportReader).to(DynamoDbReportReader).inSingletonScope();
     container.bind(SYMBOLS.ShardHandler).to(DynamoDbShardHandler).inSingletonScope();
     container.bind(SYMBOLS.Initializer).to(DynamoDbInitializer).inSingletonScope();
     container.bind(SYMBOLS.TestRunStore).to(DynamoDbTestRunStore).inSingletonScope();

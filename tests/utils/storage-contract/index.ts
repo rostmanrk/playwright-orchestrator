@@ -7,7 +7,7 @@ import { defineResultsContract } from './results.js';
 
 /**
  * Cases every storage adapter must pass, run directly against the storage seam: `Initializer`, `TestRunStore`,
- * `ShardHandler` and `Adapter`. Each case uses a new run and test IDs of its own, so cases share one database.
+ * `ShardHandler` and `ReportReader`. Each case uses a new run and test IDs of its own, so cases share one database.
  */
 export function defineStorageContract(getStorageOptions: () => string[]) {
     const harness = createHarness(getStorageOptions);
