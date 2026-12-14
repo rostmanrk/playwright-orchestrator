@@ -1,5 +1,5 @@
 ---
-description: "Batches are selected exactly with --test-list, falling back to --grep when a title contains the separator."
+description: 'Batches are selected exactly with --test-list, falling back to --grep when a title contains the separator.'
 ---
 
 # 0005. `--test-list` exact selection with a `--grep` fallback

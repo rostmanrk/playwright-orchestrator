@@ -6,14 +6,14 @@ description: 'The six storage adapters (file, DynamoDB, PostgreSQL, MySQL, Redis
 
 Every shard of a run reads and writes the same storage: the queue, the claims, the results and the test history. Pick the backend you already run. Each adapter is an optional peer dependency — install only what you need.
 
-| Adapter                       | Package                              | Good for                                              |
-| ----------------------------- | ------------------------------------ | ----------------------------------------------------- |
-| [file](./adapters/file.md)            | `@playwright-orchestrator/file`      | Local runs and tests. Shards must share a filesystem. |
-| [dynamo-db](./adapters/dynamo-db.md)  | `@playwright-orchestrator/dynamo-db` | AWS, no server to run.                                |
-| [pg](./adapters/pg.md)                | `@playwright-orchestrator/pg`        | PostgreSQL.                                           |
-| [mysql](./adapters/mysql.md)          | `@playwright-orchestrator/mysql`     | MySQL.                                                |
-| [redis](./adapters/redis.md)          | `@playwright-orchestrator/redis`     | Redis. Run data expires after a TTL.                  |
-| [mongo](./adapters/mongo.md)          | `@playwright-orchestrator/mongo`     | MongoDB.                                              |
+| Adapter | Package | Good for |
+| --- | --- | --- |
+| [file](./adapters/file.md) | `@playwright-orchestrator/file` | Local runs and tests. Shards must share a filesystem. |
+| [dynamo-db](./adapters/dynamo-db.md) | `@playwright-orchestrator/dynamo-db` | AWS, no server to run. |
+| [pg](./adapters/pg.md) | `@playwright-orchestrator/pg` | PostgreSQL. |
+| [mysql](./adapters/mysql.md) | `@playwright-orchestrator/mysql` | MySQL. |
+| [redis](./adapters/redis.md) | `@playwright-orchestrator/redis` | Redis. Run data expires after a TTL. |
+| [mongo](./adapters/mongo.md) | `@playwright-orchestrator/mongo` | MongoDB. |
 
 ## Subcommands and options
 

@@ -1,5 +1,5 @@
 ---
-description: "Database clients get error listeners so errors the client handles itself do not become uncaught exceptions."
+description: 'Database clients get error listeners so errors the client handles itself do not become uncaught exceptions.'
 ---
 
 # 0011. Error listeners on database clients

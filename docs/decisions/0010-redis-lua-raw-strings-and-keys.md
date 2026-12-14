@@ -1,5 +1,5 @@
 ---
-description: "Redis Lua scripts store raw strings and receive every key they touch explicitly."
+description: 'Redis Lua scripts store raw strings and receive every key they touch explicitly.'
 ---
 
 # 0010. Redis Lua scripts: raw strings and explicit keys

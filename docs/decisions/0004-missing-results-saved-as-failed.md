@@ -1,5 +1,5 @@
 ---
-description: "A test that reports fewer results than expected is saved as failed. The runner trusts the result count, not the exit code."
+description: 'A test that reports fewer results than expected is saved as failed. The runner trusts the result count, not the exit code.'
 ---
 
 # 0004. Missing results are saved as failed

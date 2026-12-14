@@ -35,8 +35,7 @@ Workers don't coordinate directly. Fast workers naturally pick up more tests. Sl
 
     **Example:**
 
-    - If the EMA of the test duration is 2 minutes and 4 of 10 tests in the window failed, the adjusted duration would be:
-      `2 + 2 * 0.4 = 2.8 minutes`
+    - If the EMA of the test duration is 2 minutes and 4 of 10 tests in the window failed, the adjusted duration would be: `2 + 2 * 0.4 = 2.8 minutes`
 
 **Serial tests duration is a sum of all included tests.**
 

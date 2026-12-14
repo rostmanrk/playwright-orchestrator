@@ -10,12 +10,12 @@ An adapter is a storage backend for the queue, the claims, the results, the shar
 
 Defined in [packages/core/src/adapters](../../packages/core/src/adapters) and [types/adapters.ts](../../packages/core/src/types/adapters.ts).
 
-| Interface                                                          | Used by         | Responsibility                                                                                                                              |
-| ------------------------------------------------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| [Initializer](../../packages/core/src/adapters/initializer.ts)     | `init`          | Creates tables, collections or directories and migrates old schemas. Idempotent                                                             |
-| [TestRunStore](../../packages/core/src/adapters/test-run-store.ts) | `create`        | `loadTestHistories` (creating empty ones for new tests) and `saveRun` (run, queue, counters)                                                |
-| [ShardHandler](../../packages/core/src/adapters/shard-handler.ts)  | `run`           | `startShard`, `finishShard`, `heartbeat`, `claimNextTest`, `getRemainingCounters` and `recordTestResult` (save a result, release its claim) |
-| [ReportReader](../../packages/core/src/adapters/report-reader.ts)  | `create-report` | `getReportData`                                                                                                                             |
+| Interface | Used by | Responsibility |
+| --- | --- | --- |
+| [Initializer](../../packages/core/src/adapters/initializer.ts) | `init` | Creates tables, collections or directories and migrates old schemas. Idempotent |
+| [TestRunStore](../../packages/core/src/adapters/test-run-store.ts) | `create` | `loadTestHistories` (creating empty ones for new tests) and `saveRun` (run, queue, counters) |
+| [ShardHandler](../../packages/core/src/adapters/shard-handler.ts) | `run` | `startShard`, `finishShard`, `heartbeat`, `claimNextTest`, `getRemainingCounters` and `recordTestResult` (save a result, release its claim) |
+| [ReportReader](../../packages/core/src/adapters/report-reader.ts) | `create-report` | `getReportData` |
 
 Core holds the logic that must not differ between backends:
 
@@ -124,6 +124,5 @@ Code: [packages/mongo/src](../../packages/mongo/src). Three collections with the
 1. Create `packages/{name}/` with its own `package.json`. [packages/file](../../packages/file) is the simplest example.
 2. Implement `Initializer`, `TestRunStore`, `ShardHandler` and `ReportReader`. Implement `recordTestResult` as one atomic read-modify-write of the test history. Use `getAliveUntil` and `getDeadShardIds` from core. Make claims atomic, and make the finished to repeat transition happen once.
 3. Export `register(container, options)` and `createOptions(command)`. Attach error listeners to long-lived clients, and close them in a `@preDestroy` hook.
-4. Add the package name to [plugins-list.ts](../../packages/core/src/plugins-list.ts), an e2e test in [tests/e2e](../../tests/e2e) that uses the shared storage suite, and a job in `.github/workflows/pr.yml`.
-   Release it with the other packages: add its `package.json` to `extra-files` in [release-please-config.json](../../release-please-config.json), and add it to `peerDependencies` (`workspace:^`, optional) in core's `package.json`.
+4. Add the package name to [plugins-list.ts](../../packages/core/src/plugins-list.ts), an e2e test in [tests/e2e](../../tests/e2e) that uses the shared storage suite, and a job in `.github/workflows/pr.yml`. Release it with the other packages: add its `package.json` to `extra-files` in [release-please-config.json](../../release-please-config.json), and add it to `peerDependencies` (`workspace:^`, optional) in core's `package.json`.
 5. Run the new adapter's e2e test and check that it passes the contract suite and produces the existing shared snapshots.

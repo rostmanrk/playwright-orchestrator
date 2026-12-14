@@ -1,5 +1,5 @@
 ---
-description: "The default auto batch mode sizes each batch from the remaining test count and remaining time."
+description: 'The default auto batch mode sizes each batch from the remaining test count and remaining time.'
 ---
 
 # 0016. Auto batch mode

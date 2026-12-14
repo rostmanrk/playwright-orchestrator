@@ -1,5 +1,5 @@
 ---
-description: "A run can only be resumed by the CLI version that created it, so run data can change shape without migrations. SQL schema changes still need one."
+description: 'A run can only be resumed by the CLI version that created it, so run data can change shape without migrations. SQL schema changes still need one.'
 ---
 
 # 0013. Runs are resumable only by the same version

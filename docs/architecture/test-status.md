@@ -1,5 +1,5 @@
 ---
-description: "How the pass or fail status and the duration of a test or serial group are decided from Playwright results."
+description: 'How the pass or fail status and the duration of a test or serial group are decided from Playwright results.'
 ---
 
 # Test status

@@ -7,3 +7,7 @@ playwright-report/
 blob-reports/
 test-runs/
 docs/.vitepress/cache/
+CHANGELOG.md
+docs/changelog.md
+LICENSE.md
+packages/core/README.md

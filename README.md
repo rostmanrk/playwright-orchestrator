@@ -2,10 +2,7 @@
 
 A distributed, queue-based test runner for Playwright — replaces static sharding with dynamic worker scheduling.
 
-[![npm version](https://img.shields.io/npm/v/@playwright-orchestrator/core)](https://www.npmjs.com/package/@playwright-orchestrator/core)
-[![License](https://img.shields.io/npm/l/@playwright-orchestrator/core)](LICENSE.md)
-[![CI](https://github.com/rostmanrk/playwright-orchestrator/actions/workflows/pr.yml/badge.svg)](https://github.com/rostmanrk/playwright-orchestrator/actions/workflows/pr.yml)
-[![Node.js](https://img.shields.io/node/v/@playwright-orchestrator/core)](https://nodejs.org)
+[![npm version](https://img.shields.io/npm/v/@playwright-orchestrator/core)](https://www.npmjs.com/package/@playwright-orchestrator/core) [![License](https://img.shields.io/npm/l/@playwright-orchestrator/core)](LICENSE.md) [![CI](https://github.com/rostmanrk/playwright-orchestrator/actions/workflows/pr.yml/badge.svg)](https://github.com/rostmanrk/playwright-orchestrator/actions/workflows/pr.yml) [![Node.js](https://img.shields.io/node/v/@playwright-orchestrator/core)](https://nodejs.org)
 
 **[📖 Documentation](https://rostmanrk.github.io/playwright-orchestrator/)** · [Getting started](https://rostmanrk.github.io/playwright-orchestrator/guide/getting-started) · [Commands](https://rostmanrk.github.io/playwright-orchestrator/guide/cli) · [Storage adapters](https://rostmanrk.github.io/playwright-orchestrator/guide/adapters) · [Migration guide](https://rostmanrk.github.io/playwright-orchestrator/guide/migration)
 

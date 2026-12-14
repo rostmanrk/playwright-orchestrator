@@ -1,5 +1,5 @@
 ---
-description: "How Playwright Orchestrator works inside and why: index of the architecture pages and decision records, for contributors."
+description: 'How Playwright Orchestrator works inside and why: index of the architecture pages and decision records, for contributors.'
 ---
 
 # Developer documentation

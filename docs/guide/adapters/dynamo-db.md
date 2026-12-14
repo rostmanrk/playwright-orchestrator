@@ -22,11 +22,11 @@ npx playwright-orchestrator run dynamo-db --run-id <run-id>
 
 ## Options
 
-| Option                | Env variable        | Description                                   | Type     | Default                   | Required? |
-| --------------------- | ------------------- | --------------------------------------------- | -------- | ------------------------- | --------- |
-| `--table-name-prefix` | `TABLE_NAME_PREFIX` | Table name prefix                             | `string` | `playwright-orchestrator` | no        |
-| `--ttl`               | `TTL`               | TTL in days                                   | `number` | `30`                      | no        |
-| `--endpoint-url`      | -                   | DynamoDB endpoint URL, e.g. for DynamoDB Local | `string` | -                         | no        |
+| Option | Env variable | Description | Type | Default | Required? |
+| --- | --- | --- | --- | --- | --- |
+| `--table-name-prefix` | `TABLE_NAME_PREFIX` | Table name prefix | `string` | `playwright-orchestrator` | no |
+| `--ttl` | `TTL` | TTL in days | `number` | `30` | no |
+| `--endpoint-url` | - | DynamoDB endpoint URL, e.g. for DynamoDB Local | `string` | - | no |
 
 ## Notes
 
