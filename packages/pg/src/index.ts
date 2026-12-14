@@ -5,7 +5,7 @@ import type { CreateArgs } from './create-args.js';
 import { PostgreSQLAdapter } from './pg-adapter.js';
 import { PgShardHandler } from './pg-shard-handler.js';
 import { PgInitializer } from './pg-initializer.js';
-import { PgTestRunCreator } from './pg-test-run-creator.js';
+import { PgTestRunStore } from './pg-test-run-store.js';
 import { PgPool } from './pg-pool.js';
 import { readFile } from 'node:fs/promises';
 import { PG_CONFIG, PG_POOL } from './symbols.js';
@@ -25,7 +25,7 @@ export async function register(container: Container, options: CreateArgs): Promi
     container.bind(SYMBOLS.Adapter).to(PostgreSQLAdapter).inSingletonScope();
     container.bind(SYMBOLS.ShardHandler).to(PgShardHandler).inSingletonScope();
     container.bind(SYMBOLS.Initializer).to(PgInitializer).inSingletonScope();
-    container.bind(SYMBOLS.TestRunCreator).to(PgTestRunCreator).inSingletonScope();
+    container.bind(SYMBOLS.TestRunStore).to(PgTestRunStore).inSingletonScope();
 }
 
 export function createOptions(command: Command) {

@@ -27,8 +27,8 @@ The adapters are described in [adapters.md](adapters.md).
 1. [create.ts](../../packages/core/src/commands/create.ts) parses the options and calls `TestRunCreator.create`. `--batch-target` is required for the `time` and `count` batch modes.
 2. [PlaywrightRunInfoLoader](../../packages/core/src/adapters/playwright-run-info-loader.ts) runs `playwright test --list` with the [run-info-reporter](../../packages/core/src/playwright-tools/run-info-reporter.ts) and reads one JSON line with the config and the test tree.
 3. [RunBuilder](../../packages/core/src/playwright-tools/run-builder.ts) collects each test, or each serial group as one entry, with its projects, timeout, annotations, children and title path. A test that exists in several projects is one entry with several projects.
-4. [BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts) turns the entries into `TestItem`s (one per test, or one per test and project with `--grouping project`), drops projects that are only dependencies or teardowns, rejects duplicate test IDs, loads the history from storage and sorts the tests. See [scheduling.md](scheduling.md).
-5. The adapter saves the run, the sorted queue and the remaining-work counters, and the CLI prints the `runId`.
+4. [TestRunCreator](../../packages/core/src/adapters/test-run-creator.ts) turns the entries into `TestItem`s (one per test, or one per test and project with `--grouping project`), drops projects that are only dependencies or teardowns, rejects duplicate test IDs, loads the test history from the adapter's `TestRunStore` and sorts the tests. See [scheduling.md](scheduling.md).
+5. The adapter's `TestRunStore` saves the run, the sorted queue and the remaining-work counters, and the CLI prints the `runId`.
 
 ## The `run` flow
 
@@ -51,7 +51,7 @@ Running `run` on a finished run starts a repeat run: failed tests, tests whose s
 - [command-hoc.ts](../../packages/core/src/commands/command-hoc.ts) `handle()` creates an Inversify container for each command invocation. When the command ends it calls `unbindAllAsync`, which runs `@preDestroy` hooks. This is how database pools and clients are closed. Browsers and web servers are stopped by the shard environment. On an error, `handle()` writes the full error to a private log file in the temp directory ([ADR 0015](../decisions/0015-private-complete-error-logs.md)).
 - Tokens are in [symbols.ts](../../packages/core/src/symbols.ts) (`SYMBOLS`).
 - `run` binds its services in `registerServices()` in [run.ts](../../packages/core/src/commands/run.ts). The batch modes are policy functions inside [BatchClaimer](../../packages/core/src/batch/batch-claimer.ts), which is bound once.
-- The adapter's `register` function binds `Adapter`, `Initializer`, `ShardHandler` and `TestRunCreator`.
+- The adapter's `register` function binds `Adapter`, `Initializer`, `ShardHandler` and `TestRunStore`.
 
 Why a container per command and runtime plugins: [ADR 0014](../decisions/0014-per-command-di-container-runtime-plugins.md).
 
@@ -71,7 +71,7 @@ Adding an adapter is covered in [adapters.md](adapters.md#adding-a-storage-adapt
 | [commands/](../../packages/core/src/commands)                 | CLI commands (`init`, `create`, `run`, `create-report`), the `handle()` wrapper |
 | [runner/](../../packages/core/src/runner)                     | `TestRunner`, batch process, batch outcome, browser, web server, setup managers |
 | [batch/](../../packages/core/src/batch)                       | Batch claimer with the `off`, `count`, `time` and `auto` policies               |
-| [adapters/](../../packages/core/src/adapters)                 | Adapter interfaces, result recording, `BaseTestRunCreator`, run info loader     |
+| [adapters/](../../packages/core/src/adapters)                 | Adapter interfaces, result recording, `TestRunCreator`, run info loader         |
 | [helpers/](../../packages/core/src/helpers)                   | Test IDs, test list, grep patterns, spawning Playwright, claims, signals        |
 | [playwright-tools/](../../packages/core/src/playwright-tools) | Code that runs inside Playwright: reporters, `RunBuilder`, `annotations.cts`    |
 | [reporters/](../../packages/core/src/reporters)               | Report output for `create-report`                                               |

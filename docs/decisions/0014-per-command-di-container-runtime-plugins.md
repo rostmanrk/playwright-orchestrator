@@ -26,7 +26,7 @@ Adapters are plugins that are loaded at runtime. [plugins-list.ts](../../package
 - `createOptions(command)`, which adds the adapter's CLI options to its subcommand (for example `run pg --connection-string ...`), and
 - `register(container, options)`, which binds the adapter's classes to the tokens in [symbols.ts](../../packages/core/src/symbols.ts).
 
-An adapter is split into the parts the interfaces describe: `Adapter`, `Initializer`, `ShardHandler` and `TestRunCreator`, with a connection class for the databases. Core code asks the container for a token and does not know which backend answers.
+An adapter is split into the parts the interfaces describe: `Adapter`, `Initializer`, `ShardHandler` and `TestRunStore`, with a connection class for the databases. Core code asks the container for a token and does not know which backend answers.
 
 The file carries the comment "before renaming this file fix GHA workflow". [pr.yml](../../.github/workflows/pr.yml) names `**/plugins-list.ts` in the `files_ignore` of its changed-files step, which decides which projects CI tests. Rename the file only together with the workflow.
 
@@ -36,7 +36,7 @@ The file carries the comment "before renaming this file fix GHA workflow". [pr.y
 - A container lives as long as one command, so singletons are shared only within one command.
 - A new service that holds an external resource for the whole command must have a `@preDestroy` hook and be bound in the container, or it is not closed when the command ends. A resource the shard environment starts is stopped in its teardown instead.
 - Adding a storage backend means a new package, an entry in `plugins-list.ts` and the four classes. The steps are in CLAUDE.md and [adapters.md](../architecture/adapters.md).
-- Every adapter implements the same interfaces, so a behaviour change to `ShardHandler`, `Adapter` or `TestRunCreator` has to be made in all six, and the shared e2e snapshots enforce it.
+- Every adapter implements the same interfaces, so a behaviour change to `ShardHandler`, `Adapter` or `TestRunStore` has to be made in all six, and the shared e2e snapshots enforce it.
 - The import path is built from the name, so a backend's package name has to be `@playwright-orchestrator/<name>`.
 - A plugin that exists but fails to import for another reason (a missing driver, a syntax error) is also skipped without a message, because `loadPluginModule` ignores the error.
 - See [overview.md](../architecture/overview.md).

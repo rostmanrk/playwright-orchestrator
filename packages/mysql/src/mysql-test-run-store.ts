@@ -1,6 +1,6 @@
-import { injectable, inject, injectFromBase } from 'inversify';
-import { BaseTestRunCreator, TestStatus } from '@playwright-orchestrator/core';
-import type { TestItem, TestRun, TestSortItem } from '@playwright-orchestrator/core';
+import { injectable, inject } from 'inversify';
+import { TestStatus } from '@playwright-orchestrator/core';
+import type { TestItem, TestRun, TestRunStore, TestSortItem } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
 import { MySQLPool } from './mysql-pool.js';
 import { RowDataPacket, ResultSetHeader } from 'mysql2/promise';
@@ -15,8 +15,7 @@ interface TestInfo extends RowDataPacket {
 }
 
 @injectable()
-@injectFromBase({ extendProperties: true, extendConstructorArguments: false })
-export class MySQLTestRunCreator extends BaseTestRunCreator {
+export class MySQLTestRunStore implements TestRunStore {
     private readonly configTable: string;
     private readonly testsTable: string;
     private readonly testInfoTable: string;
@@ -26,16 +25,15 @@ export class MySQLTestRunCreator extends BaseTestRunCreator {
         @inject(MYSQL_CONFIG) { tableNamePrefix }: CreateArgs,
         @inject(MYSQL_POOL) private readonly pool: MySQLPool,
     ) {
-        super();
         this.configTable = `${tableNamePrefix}_test_runs`;
         this.testsTable = `${tableNamePrefix}_tests`;
         this.testInfoTable = `${tableNamePrefix}_tests_info`;
         this.testInfoHistoryTable = `${tableNamePrefix}_tests_info_history`;
     }
 
-    async loadTestInfos(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
-        const testInfoMap = new Map<string, TestSortItem>();
-        if (!tests.length) return testInfoMap;
+    async loadTestHistories(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
+        const testHistories = new Map<string, TestSortItem>();
+        if (!tests.length) return testHistories;
         const names = [...new Set(tests.map((t) => t.testId))];
         await this.insertMissingTestInfos(names);
         const [rows] = await this.pool.query<TestInfo[]>({
@@ -46,9 +44,9 @@ export class MySQLTestRunCreator extends BaseTestRunCreator {
             values: [this.testInfoHistoryTable, TestStatus.Failed, this.testInfoTable, names],
         });
         for (const { name, ema, fails } of rows) {
-            testInfoMap.set(name, { ema, fails: +fails });
+            testHistories.set(name, { ema, fails: +fails });
         }
-        return testInfoMap;
+        return testHistories;
     }
 
     /** Sorted, at READ COMMITTED, so parallel creates wait for each other instead of deadlocking on gap locks */
@@ -74,7 +72,7 @@ export class MySQLTestRunCreator extends BaseTestRunCreator {
         }
     }
 
-    async saveRunData(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
+    async saveRun(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
         const testValues = tests.map(({ order, timeout, ema, testId, meta }) => {
             return [runId, order, timeout, ema, testId, JSON.stringify(meta)];
         });

@@ -10,16 +10,16 @@ An adapter is a storage backend for the queue, the claims, the results, the shar
 
 Defined in [packages/core/src/adapters](../../packages/core/src/adapters) and [types/adapters.ts](../../packages/core/src/types/adapters.ts).
 
-| Interface                                                              | Used by                | Responsibility                                                                                |
-| ---------------------------------------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
-| [Initializer](../../packages/core/src/adapters/initializer.ts)         | `init`                 | Creates tables, collections or directories and migrates old schemas. Idempotent               |
-| [TestRunCreator](../../packages/core/src/adapters/test-run-creator.ts) | `create`               | Loads each test's EMA and failure count, sorts, and saves the run, the queue and the counters |
-| [ShardHandler](../../packages/core/src/adapters/shard-handler.ts)      | `run`                  | `startShard`, `finishShard`, `heartbeat`, `claimNextTest`, `getRemainingCounters`             |
-| [Adapter](../../packages/core/src/adapters/adapter.ts)                 | `run`, `create-report` | `recordTestResult` (store a result and the test history) and `getReportData`                  |
+| Interface                                                          | Used by                | Responsibility                                                                               |
+| ------------------------------------------------------------------ | ---------------------- | -------------------------------------------------------------------------------------------- |
+| [Initializer](../../packages/core/src/adapters/initializer.ts)     | `init`                 | Creates tables, collections or directories and migrates old schemas. Idempotent              |
+| [TestRunStore](../../packages/core/src/adapters/test-run-store.ts) | `create`               | `loadTestHistories` (creating empty ones for new tests) and `saveRun` (run, queue, counters) |
+| [ShardHandler](../../packages/core/src/adapters/shard-handler.ts)  | `run`                  | `startShard`, `finishShard`, `heartbeat`, `claimNextTest`, `getRemainingCounters`            |
+| [Adapter](../../packages/core/src/adapters/adapter.ts)             | `run`, `create-report` | `recordTestResult` (store a result and the test history) and `getReportData`                 |
 
 Core holds the logic that must not differ between backends:
 
-- [BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts) does everything in `create` except storage. An adapter implements `loadTestInfos` and `saveRunData`, and may set `reverseSortOrder`. See [scheduling.md](scheduling.md).
+- [TestRunCreator](../../packages/core/src/adapters/test-run-creator.ts) does everything in `create` except storage, which it reaches through the adapter's `TestRunStore`. See [scheduling.md](scheduling.md).
 - [result-recording.ts](../../packages/core/src/adapters/result-recording.ts) computes the new EMA, the history and the report row. See [Result recording](#result-recording).
 
 Each adapter package exports `register(container, options)` and `createOptions(command)`. Dead shard logic is shared: adapters call `getAliveUntil` and `getDeadShardIds` from [claim.ts](../../packages/core/src/helpers/claim.ts), and must not reimplement it. See [shard-lifecycle.md](shard-lifecycle.md).
@@ -35,7 +35,7 @@ Each adapter package exports `register(container, options)` and `createOptions(c
 
 ## All adapters must behave the same
 
-A change to `ShardHandler`, `Adapter` or `TestRunCreator` behavior has to be made in all six adapters. Two suites check that they agree:
+A change to `ShardHandler`, `Adapter` or `TestRunStore` behavior has to be made in all six adapters. Two suites check that they agree:
 
 - The **contract suite** in [storage-contract/](../../tests/utils/storage-contract/) calls the interfaces directly and states the behavior as named cases: claiming, counters, repeat runs, abandoned claims, history and the report. Add a case to the file for its area (claiming, repeat run, or results and report) for any behavior the adapters must share.
 - The **e2e suite** in [storage-suite.ts](../../tests/utils/storage-suite.ts) runs `create`, `run` and `create-report` through the CLI and compares reports with snapshots in [tests/**snapshots**](../../tests/__snapshots__). The snapshots are shared, so any difference between two adapters fails a test.
@@ -66,7 +66,7 @@ Details that matter when changing it ([file-store.ts](../../packages/file/src/fi
 - **`withLock`** retries every 50 to 100 ms for 200 retries, which spans about 20 seconds. That is longer than the 10 seconds after which `proper-lockfile` treats a lock as stale, so a lock left by a crashed process is eventually taken over. The library default backoff starts at 1 second and doubles, which made shards wait for seconds on locks held for milliseconds.
 - **Atomic writes** (`writeFileAtomic`): write a temp file in the same directory, `fsync` it, rename it over the target, then `fsync` the directory. The directory sync is skipped on Windows, which cannot open a directory. Readers never see a partial file and a crash never leaves a truncated one. See [ADR 0009](../decisions/0009-file-adapter-locking-and-atomic-writes.md).
 - **Claim ordering.** `claimNextTest` writes the claimed file first and the queue second. `recordTestResult` writes the result first and removes the claim last. A crash between the steps leaves a test in both places (claimed and queued, or claimed and with a result). The repeat run skips a claimed test that is already queued or has a result.
-- **Queue order.** The creator sets `reverseSortOrder`, so the array is ascending by `ema` and the next test is taken from the end. A repeat run rewrites the queue sorted by descending `order`, so the end is still the next test. Given a project, `claimNextTest` takes the last test that has the project.
+- **Queue order.** `saveRun` stores the tests reversed, so the array is ascending by `ema` and the next test is taken from the end. A repeat run rewrites the queue sorted by descending `order`, so the end is still the next test. Given a project, `claimNextTest` takes the last test that has the project.
 - A run created before claims were recorded has no claimed file, and `FileStore` reads that as no claims.
 
 ## redis
@@ -122,7 +122,7 @@ Code: [packages/mongo/src](../../packages/mongo/src). Three collections with the
 ## Adding a storage adapter
 
 1. Create `packages/{name}/` with its own `package.json`. [packages/file](../../packages/file) is the simplest example.
-2. Implement `Adapter`, `Initializer`, `ShardHandler` and `TestRunCreator`. Extend `BaseTestRunCreator`, and implement `recordTestResult` as one atomic read-modify-write of the test history. Use `getAliveUntil` and `getDeadShardIds` from core. Make claims atomic, and make the finished to repeat transition happen once.
+2. Implement `Adapter`, `Initializer`, `ShardHandler` and `TestRunStore`. Implement `recordTestResult` as one atomic read-modify-write of the test history. Use `getAliveUntil` and `getDeadShardIds` from core. Make claims atomic, and make the finished to repeat transition happen once.
 3. Export `register(container, options)` and `createOptions(command)`. Attach error listeners to long-lived clients, and close them in a `@preDestroy` hook.
 4. Add the package name to [plugins-list.ts](../../packages/core/src/plugins-list.ts), an e2e test in [tests/e2e](../../tests/e2e) that uses the shared storage suite, and a job in `.github/workflows/pr.yml`.
    Release it with the other packages: add its `package.json` to `extra-files` in [release-please-config.json](../../release-please-config.json), and add it to `peerDependencies` (`workspace:^`, optional) in core's `package.json`.

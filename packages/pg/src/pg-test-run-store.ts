@@ -1,6 +1,6 @@
-import { injectable, inject, injectFromBase } from 'inversify';
-import { BaseTestRunCreator, RunStatus, TestStatus } from '@playwright-orchestrator/core';
-import type { TestItem, TestRun, TestSortItem } from '@playwright-orchestrator/core';
+import { injectable, inject } from 'inversify';
+import { RunStatus, TestStatus } from '@playwright-orchestrator/core';
+import type { TestItem, TestRun, TestRunStore, TestSortItem } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
 import { PgPool } from './pg-pool.js';
 import pg from 'pg';
@@ -8,8 +8,7 @@ import { PG_CONFIG, PG_POOL } from './symbols.js';
 import { insertMissingTestInfos } from './test-info-inserts.js';
 
 @injectable()
-@injectFromBase({ extendProperties: true, extendConstructorArguments: false })
-export class PgTestRunCreator extends BaseTestRunCreator {
+export class PgTestRunStore implements TestRunStore {
     private readonly configTable: string;
     private readonly testsTable: string;
     private readonly testInfoTable: string;
@@ -19,14 +18,13 @@ export class PgTestRunCreator extends BaseTestRunCreator {
         @inject(PG_CONFIG) { tableNamePrefix }: CreateArgs,
         @inject(PG_POOL) private readonly pool: PgPool,
     ) {
-        super();
         this.configTable = pg.escapeIdentifier(`${tableNamePrefix}_test_runs`);
         this.testsTable = pg.escapeIdentifier(`${tableNamePrefix}_tests`);
         this.testInfoTable = pg.escapeIdentifier(`${tableNamePrefix}_test_info`);
         this.testInfoHistoryTable = pg.escapeIdentifier(`${tableNamePrefix}_test_info_history`);
     }
 
-    async loadTestInfos(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
+    async loadTestHistories(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
         const names = tests.map((t) => t.testId);
         await insertMissingTestInfos(this.pool, this.testInfoTable, names);
         const results = await this.pool.query({
@@ -42,14 +40,14 @@ export class PgTestRunCreator extends BaseTestRunCreator {
             ORDER BY t.name, t.id`,
             values: [names],
         });
-        const testInfo = new Map<string, TestSortItem>();
+        const testHistories = new Map<string, TestSortItem>();
         for (const { name, ema, fails } of results.rows) {
-            testInfo.set(name, { ema, fails: +fails });
+            testHistories.set(name, { ema, fails: +fails });
         }
-        return testInfo;
+        return testHistories;
     }
 
-    async saveRunData(runId: string, run: TestRun, tests: TestItem[]): Promise<void> {
+    async saveRun(runId: string, run: TestRun, tests: TestItem[]): Promise<void> {
         await this.pool.transaction(async (client) => {
             await client.query({
                 text: `INSERT INTO ${this.configTable} (id, status, config, shards) VALUES ($1, $2, $3, '{}')`,

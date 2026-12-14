@@ -4,7 +4,7 @@ description: 'How create orders the queue by EMA with failure weighting, how new
 
 # Scheduling
 
-Scheduling happens in two places. `create` sorts the queue ([BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts)). `run` then claims tests from the front of the queue, one at a time or in batches ([BatchClaimer](../../packages/core/src/batch/batch-claimer.ts)). For the user-facing description see the guide pages on [EMA scheduling](../guide/how-it-works.md#ema-scheduling) and [batching and grouping](../guide/batching-and-grouping.md).
+Scheduling happens in two places. `create` sorts the queue ([TestRunCreator](../../packages/core/src/adapters/test-run-creator.ts)). `run` then claims tests from the front of the queue, one at a time or in batches ([BatchClaimer](../../packages/core/src/batch/batch-claimer.ts)). For the user-facing description see the guide pages on [EMA scheduling](../guide/how-it-works.md#ema-scheduling) and [batching and grouping](../guide/batching-and-grouping.md).
 
 ## EMA
 
@@ -21,7 +21,7 @@ The same window limits how many results are kept per test, and it is the divisor
 
 ## Failure weight
 
-[BaseTestRunCreator](../../packages/core/src/adapters/base-test-run-creator.ts) computes the value each test is sorted by:
+[TestRunCreator](../../packages/core/src/adapters/test-run-creator.ts) computes the value each test is sorted by:
 
 ```
 value = ema                                      (or the estimate, see below)
@@ -33,11 +33,11 @@ if failure_count > 0:
 
 The stored `ema` on the queued `TestItem` is the sorted value, so the failure weight is also part of every duration the batch modes and the remaining-time counter use.
 
-`order` is 1 for the first test to claim. The file adapter sets `reverseSortOrder`: it keeps the queue array in ascending value order and pops from the end, so the longest test is still claimed first. This is invisible to the runner.
+`order` is 1 for the first test to claim, and the adapter's `TestRunStore` receives the tests in that order. Tests with the same value keep the order Playwright listed them in.
 
 ## Tests with no history
 
-A test with no EMA is estimated from the tests that do have one ([createNewTestEstimator](../../packages/core/src/adapters/base-test-run-creator.ts)). The estimate is the first that applies:
+A test with no EMA is estimated from the tests that do have one ([createNewTestEstimator](../../packages/core/src/adapters/test-run-creator.ts)). The estimate is the first that applies:
 
 1. The median EMA of the other tests in the same file.
 2. The median EMA of the tests in the same projects. A test with several projects pools the tests of all of them, and the medians are cached by the test's project list.
