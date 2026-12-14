@@ -153,6 +153,19 @@ export function defineRepeatRunContract({ defineTests, createRun, openShard }: H
             expect(ids(await repeat.claimAll())).toEqual([id('a')]);
         });
 
+        it('does not queue a saved test after its shard stopped its heartbeat', async () => {
+            const { runId } = await runWithClaimLeftBehind(async (runId) => {
+                const killed = await openShard(runId, 'killed', { heartbeatTimeout: 1 });
+                await killed.start();
+                await killed.save((await killed.claim())!, TestStatus.Passed, 100);
+            });
+
+            const repeat = await openShard(runId, 'repeat');
+            await repeat.start();
+
+            expect(await repeat.claimAll()).toEqual([]);
+        });
+
         it('queues tests claimed by an earlier process with the same shard id', async () => {
             const { runId, id } = await runWithClaimLeftBehind(async (runId) => {
                 const crashed = await openShard(runId, 'ci');

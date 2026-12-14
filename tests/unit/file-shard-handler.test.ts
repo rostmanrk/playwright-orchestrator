@@ -155,6 +155,29 @@ describe('FileShardHandler.startShard', () => {
     });
 });
 
+describe('FileShardHandler.recordTestResult', () => {
+    it("saves the result and removes the test's claim", async () => {
+        await writeJson(getRunIdFilePath(dir, RUN_ID), []);
+        await writeJson(getResultsRunPath(dir, RUN_ID), []);
+        await writeJson(getClaimedRunPath(dir, RUN_ID), {
+            [makeTest(1).testId]: claimedBy(makeTest(1), 'shard'),
+            [makeTest(2).testId]: claimedBy(makeTest(2), 'other'),
+        });
+        const saved = makeResult(makeTest(1), TestStatus.Passed);
+
+        await makeHandler('shard').recordTestResult(makeTest(1), ({ ema, history }) => ({
+            ema,
+            history,
+            report: saved.report,
+        }));
+
+        expect(await readJson<ResultTestItem[]>(getResultsRunPath(dir, RUN_ID))).toEqual([saved]);
+        expect(await readJson<ClaimedTests>(getClaimedRunPath(dir, RUN_ID))).toEqual({
+            [makeTest(2).testId]: claimedBy(makeTest(2), 'other'),
+        });
+    });
+});
+
 describe('withLock', () => {
     it('retries a contended lock every 50-100ms, for longer than a lock takes to go stale', async () => {
         const file = join(dir, 'locked.json');
