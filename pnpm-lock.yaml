@@ -4,6 +4,39 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@commander-js/extra-typings':
+      specifier: ^13.1.0
+      version: 13.1.0
+    '@types/pg':
+      specifier: ^8.23.1
+      version: 8.23.1
+    '@types/proper-lockfile':
+      specifier: ^4.1.4
+      version: 4.1.4
+    commander:
+      specifier: ^13.1.0
+      version: 13.1.0
+    inversify:
+      specifier: ^8.3.0
+      version: 8.3.1
+    mysql2:
+      specifier: ^3.24.6
+      version: 3.26.6
+    pg:
+      specifier: ^8.23.1
+      version: 8.23.1
+    proper-lockfile:
+      specifier: ^4.1.2
+      version: 4.1.2
+    reflect-metadata:
+      specifier: ^0.2.2
+      version: 0.2.2
+    uuid:
+      specifier: ^14.0.0
+      version: 14.0.3
+
 overrides:
   '@playwright-orchestrator/core': workspace:*
   '@playwright-orchestrator/dynamo-db': workspace:*
@@ -25,7 +58,7 @@ importers:
   .:
     devDependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.1.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@eslint/js':
         specifier: ^10.0.1
@@ -67,13 +100,13 @@ importers:
         specifier: ^22.10.2
         version: 22.20.8
       '@types/pg':
-        specifier: ^8.23.1
+        specifier: 'catalog:'
         version: 8.23.1
       '@types/proper-lockfile':
-        specifier: ^4.1.4
+        specifier: 'catalog:'
         version: 4.1.4
       commander:
-        specifier: ^13.1.0
+        specifier: 'catalog:'
         version: 13.1.0
       esbuild:
         specifier: ^0.28.1
@@ -88,13 +121,13 @@ importers:
         specifier: ^17.13.0
         version: 17.15.0
       inversify:
-        specifier: ^8.3.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       mysql2:
-        specifier: ^3.24.6
+        specifier: 'catalog:'
         version: 3.26.6(@types/node@22.20.8)
       pg:
-        specifier: ^8.23.1
+        specifier: 'catalog:'
         version: 8.23.1
       playwright:
         specifier: ^1.64.1
@@ -103,10 +136,10 @@ importers:
         specifier: 3.4.2
         version: 3.4.2
       proper-lockfile:
-        specifier: ^4.1.2
+        specifier: 'catalog:'
         version: 4.1.2
       reflect-metadata:
-        specifier: ^0.2.2
+        specifier: 'catalog:'
         version: 0.2.2
       testcontainers:
         specifier: ^12.0.0
@@ -136,7 +169,7 @@ importers:
         specifier: ^3.0.0
         version: 3.0.1
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/dynamo-db':
         specifier: workspace:*
@@ -166,10 +199,10 @@ importers:
         specifier: ^5.4.1
         version: 5.6.2
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       log-update:
         specifier: ^6.1.0
@@ -178,10 +211,10 @@ importers:
         specifier: ^1.64.1
         version: 1.66.0
       reflect-metadata:
-        specifier: ^0.2.2
+        specifier: 'catalog:'
         version: 0.2.2
       uuid:
-        specifier: ^14.0.0
+        specifier: 'catalog:'
         version: 14.0.3
 
   packages/dynamo-db:
@@ -193,114 +226,114 @@ importers:
         specifier: ^3.1085.0
         version: 3.1189.0(@aws-sdk/client-dynamodb@3.1189.0)
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.1.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
 
   packages/file:
     dependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       proper-lockfile:
-        specifier: 4.1.2
+        specifier: 'catalog:'
         version: 4.1.2
     devDependencies:
       '@types/proper-lockfile':
-        specifier: ^4.1.2
+        specifier: 'catalog:'
         version: 4.1.4
 
   packages/mongo:
     dependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       mongodb:
-        specifier: ^6.12.0
-        version: 6.22.0
+        specifier: ^7.10.0
+        version: 7.10.0
       uuid:
-        specifier: ^14.0.0
+        specifier: 'catalog:'
         version: 14.0.3
 
   packages/mysql:
     dependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       mysql2:
-        specifier: ^3.24.6
+        specifier: 'catalog:'
         version: 3.26.6(@types/node@22.20.8)
 
   packages/pg:
     dependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       pg:
-        specifier: ^8.13.1
+        specifier: 'catalog:'
         version: 8.23.1
     devDependencies:
       '@types/pg':
-        specifier: ^8.11.0
+        specifier: 'catalog:'
         version: 8.23.1
 
   packages/redis:
     dependencies:
       '@commander-js/extra-typings':
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0(commander@13.1.0)
       '@playwright-orchestrator/core':
         specifier: workspace:*
         version: link:../core
       commander:
-        specifier: ^13.0.0
+        specifier: 'catalog:'
         version: 13.1.0
       inversify:
-        specifier: ^8.0.0-beta.0
+        specifier: 'catalog:'
         version: 8.3.1(reflect-metadata@0.2.2)
       redis:
         specifier: ^4.7.0
@@ -1299,8 +1332,8 @@ packages:
   '@types/webidl-conversions@7.0.3':
     resolution: {integrity: sha512-CiJJvcRtIgzadHCYXw7dqEnMNRjhGZlYK05Mj9OyktqV8uVT8fD2BFOB7S1uwBE3Kj2Z+4UyPmFw/Ixgw/LAlA==}
 
-  '@types/whatwg-url@11.0.5':
-    resolution: {integrity: sha512-coYR071JRaHa+xoEvvYqvnIHaVqaYrLPbsufM9BF63HkwI5Lgmy2QR8Q5K/lYDYo5AK82wOvSOS0UsLTpTG7uQ==}
+  '@types/whatwg-url@13.0.0':
+    resolution: {integrity: sha512-N8WXpbE6Wgri7KUSvrmQcqrMllKZ9uxkYWMt+mCSGwNc0Hsw9VQTW7ApqI4XNrx6/SaM2QQJCzMPDEXE058s+Q==}
 
   '@typescript-eslint/eslint-plugin@8.75.0':
     resolution: {integrity: sha512-v5P+L8ewNJEfnuJ7wxiSeBGsMc+iExY2nqAk5Yc57VPWBtZTh6PpNvnUlZ+KqqeWGPKjOe6S+aHkZVePCzrA/Q==}
@@ -1650,9 +1683,9 @@ packages:
     resolution: {integrity: sha512-67xbBmHsLUybwUsV3GakzDq/IcaE7bdwqj3BVasf47RkxthHS8jWUTDVydoODGiIUJbsgqDlII9SAIA83YlfHQ==}
     engines: {node: 20 || >=22}
 
-  bson@6.10.4:
-    resolution: {integrity: sha512-WIsKqkSC0ABoBJuT1LEX+2HEvNmNKKgnTAyd0fL8qzK4SH2i9NXg+t08YtdZp/V9IZ33cxe3iV4yM0qg8lMQng==}
-    engines: {node: '>=16.20.1'}
+  bson@7.3.4:
+    resolution: {integrity: sha512-eb33j2Ha6xgygjJ8bhI3sYaI9cLAbSaopZLRJQ5/rxk32XyBSoVVcbeHIzVGJx1SyQpyyoElkoEZgQrg+RVVoA==}
+    engines: {node: '>=20.19.0'}
 
   buffer-crc32@1.0.0:
     resolution: {integrity: sha512-Db1SbgBS/fg/392AblrMJk97KggmvYhr4pB5ZIMTWtaivCPMWLkmb7m21cJvpvgK+J3nsU2CmmixNBZx4vFj/w==}
@@ -2295,20 +2328,21 @@ packages:
   mnemonist@0.38.3:
     resolution: {integrity: sha512-2K9QYubXx/NAjv4VLq1d1Ly8pWNC5L3BrixtdkyTegXWJIqY+zLNDhhX/A+ZwWt70tB1S8H4BE8FLYEFyNoOBw==}
 
-  mongodb-connection-string-url@3.0.2:
-    resolution: {integrity: sha512-rMO7CGo/9BFwyZABcKAWL8UJwH/Kc2x0g72uhDWzG48URRax5TCIcJ7Rc3RZqffZzO/Gwff/jyKwCU9TN8gehA==}
+  mongodb-connection-string-url@7.0.3:
+    resolution: {integrity: sha512-5I/pX3C2gPEz1EDdYMdZwBx1b/jE/f+J+KItSUJ02uQZ66bbe7kHKjv2uqCHJWaMCagem3dyfWqoAcv+XYZ6aw==}
+    engines: {node: '>=20.19.0'}
 
-  mongodb@6.22.0:
-    resolution: {integrity: sha512-k9YPpPXZEVyT4kjglCen99LCDToxzM+R89x3cMp8kSWb1gnXDvrsEJQh3FQ4t4jS9+ZA4yBOojHNS1oAB5qwQg==}
-    engines: {node: '>=16.20.1'}
+  mongodb@7.10.0:
+    resolution: {integrity: sha512-BQuCo2KC+3iqWKYDJNMX3m/v5brHryW8HFzNLhZ0JVhfAxmAYd9n7bnFrbUj01vhQB6jc3EibillgxioT9ruxw==}
+    engines: {node: '>=20.19.0'}
     peerDependencies:
-      '@aws-sdk/credential-providers': ^3.188.0
-      '@mongodb-js/zstd': ^1.1.0 || ^2.0.0
-      gcp-metadata: ^5.2.0
-      kerberos: ^2.0.1
-      mongodb-client-encryption: '>=6.0.0 <7'
+      '@aws-sdk/credential-providers': ^3.806.0
+      '@mongodb-js/zstd': ^7.0.0
+      gcp-metadata: ^7.0.1
+      kerberos: ^7.0.0
+      mongodb-client-encryption: ^7.2.0
       snappy: ^7.3.2
-      socks: ^2.7.1
+      socks: ^2.8.6
     peerDependenciesMeta:
       '@aws-sdk/credential-providers':
         optional: true
@@ -2750,9 +2784,9 @@ packages:
     resolution: {integrity: sha512-Oq0Vgd88BUj+Mey7YBdpvRx4SmV2Wv0FwWhBQ1X91L8oihNu5XR0xmK9cD4/ryml7ynVm8y9kzUk1DFABc72SQ==}
     hasBin: true
 
-  tr46@5.1.1:
-    resolution: {integrity: sha512-hdF5ZgjTqgAntKkklYw0R03MG2x/bSzTtkxmIRw/sTNV8YXsCJ1tfLAX23lhxhHJlEf3CRCOCGGWw3vI3GaSPw==}
-    engines: {node: '>=18'}
+  tr46@6.0.0:
+    resolution: {integrity: sha512-bLVMLPtstlZ4iMQHpFHTR7GAGj2jxi8Dg0s2h2MafAE4uSWF98FC/3MomU51iQAMf8/qDUbKWf5GxuvvVcXEhw==}
+    engines: {node: '>=20'}
 
   trim-lines@3.0.1:
     resolution: {integrity: sha512-kRj8B+YHZCc9kQYdWfJB2/oUl9rA99qbowYYBtr4ui4mZyAQ2JpvVBd/6U2YloATfqBhBTSMhTpgBHtU0Mf3Rg==}
@@ -2995,13 +3029,13 @@ packages:
       typescript:
         optional: true
 
-  webidl-conversions@7.0.0:
-    resolution: {integrity: sha512-VwddBukDzu71offAQR975unBIGqfKZpM+8ZX6ySk8nYhVoo5CYaZyzt3YBvYtRtO+aoGlqxPg/B87NGVZ/fu6g==}
-    engines: {node: '>=12'}
+  webidl-conversions@8.0.1:
+    resolution: {integrity: sha512-BMhLD/Sw+GbJC21C/UgyaZX41nPt8bUTg+jWyDeg7e7YN4xOM05YPSIXceACnXVtqyEw/LMClUQMtMZ+PGGpqQ==}
+    engines: {node: '>=20'}
 
-  whatwg-url@14.2.0:
-    resolution: {integrity: sha512-De72GdQZzNTUBBChsXueQUnPKDkg/5A5zp7pFDuQAj5UFoENpiACU0wlCvzpAGnTkj++ihpKwKyYewn/XNUbKw==}
-    engines: {node: '>=18'}
+  whatwg-url@15.1.0:
+    resolution: {integrity: sha512-2ytDk0kiEj/yu90JOAp44PVPUkO9+jVhyf+SybKlRHSDlvOOZhdPIrr7xTH64l4WixO2cP+wQIcgujkGBPPz6g==}
+    engines: {node: '>=20'}
 
   which@2.0.2:
     resolution: {integrity: sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA==}
@@ -4029,7 +4063,7 @@ snapshots:
 
   '@types/webidl-conversions@7.0.3': {}
 
-  '@types/whatwg-url@11.0.5':
+  '@types/whatwg-url@13.0.0':
     dependencies:
       '@types/webidl-conversions': 7.0.3
 
@@ -4445,7 +4479,7 @@ snapshots:
     dependencies:
       balanced-match: 4.0.4
 
-  bson@6.10.4: {}
+  bson@7.3.4: {}
 
   buffer-crc32@1.0.0: {}
 
@@ -5217,16 +5251,16 @@ snapshots:
     dependencies:
       obliterator: 1.6.1
 
-  mongodb-connection-string-url@3.0.2:
+  mongodb-connection-string-url@7.0.3:
     dependencies:
-      '@types/whatwg-url': 11.0.5
-      whatwg-url: 14.2.0
+      '@types/whatwg-url': 13.0.0
+      whatwg-url: 15.1.0
 
-  mongodb@6.22.0:
+  mongodb@7.10.0:
     dependencies:
       '@mongodb-js/saslprep': 1.6.3
-      bson: 6.10.4
-      mongodb-connection-string-url: 3.0.2
+      bson: 7.3.4
+      mongodb-connection-string-url: 7.0.3
 
   ms@2.1.3: {}
 
@@ -5747,7 +5781,7 @@ snapshots:
 
   tokenx@2.2.2: {}
 
-  tr46@5.1.1:
+  tr46@6.0.0:
     dependencies:
       punycode: 2.3.1
 
@@ -5987,12 +6021,12 @@ snapshots:
     optionalDependencies:
       typescript: 5.9.3
 
-  webidl-conversions@7.0.0: {}
+  webidl-conversions@8.0.1: {}
 
-  whatwg-url@14.2.0:
+  whatwg-url@15.1.0:
     dependencies:
-      tr46: 5.1.1
-      webidl-conversions: 7.0.0
+      tr46: 6.0.0
+      webidl-conversions: 8.0.1
 
   which@2.0.2:
     dependencies:

@@ -57,6 +57,7 @@ npx vitest run tests/e2e/pg.test.ts --maxWorkers=1
 ### Code conventions
 
 - ESM throughout: relative imports use `.js` extensions. `playwright-tools/annotations.cts` is CommonJS on purpose (it is imported by user test files as `@playwright-orchestrator/core/annotations`); keep it `.cts`.
+- A dependency used by more than one `package.json` takes its range from the `catalog:` in `pnpm-workspace.yaml`. Peer dependency ranges stay in `package.json`, because they're kept wider than the version tests run against.
 - Commits follow Conventional Commits with an optional adapter scope, e.g. `fix(redis): …`.
 - `CODING_STANDARDS.md` holds the judgement calls on naming, comments and reuse that every review checks.
 

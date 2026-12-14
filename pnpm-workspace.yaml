@@ -1,2 +1,15 @@
 packages:
   - "packages/*"
+
+# Versions of dependencies used by more than one package.json in the workspace.
+catalog:
+  "@commander-js/extra-typings": ^13.1.0
+  "@types/pg": ^8.23.1
+  "@types/proper-lockfile": ^4.1.4
+  commander: ^13.1.0
+  inversify: ^8.3.0
+  mysql2: ^3.24.6
+  pg: ^8.23.1
+  proper-lockfile: ^4.1.2
+  reflect-metadata: ^0.2.2
+  uuid: ^14.0.0

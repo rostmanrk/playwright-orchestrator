@@ -13,11 +13,11 @@
         "dist"
     ],
     "dependencies": {
-        "@commander-js/extra-typings": "^13.0.0",
+        "@commander-js/extra-typings": "catalog:",
         "@playwright-orchestrator/core": "workspace:*",
-        "commander": "^13.0.0",
-        "inversify": "^8.0.0-beta.0",
-        "mysql2": "^3.24.6"
+        "commander": "catalog:",
+        "inversify": "catalog:",
+        "mysql2": "catalog:"
     },
     "devDependencies": {},
     "main": "dist/index.js",
