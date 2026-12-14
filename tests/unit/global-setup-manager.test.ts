@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { GlobalSetupManager } from '../../packages/core/src/runner/global-setup-manager.js';
 import { TestExecutionReporter } from '../../packages/core/src/runner/test-execution-reporter.js';
-import { loadGlobalHookFn, type PlaywrightConfig } from '../../packages/core/src/helpers/playwright-config.js';
+import type { FullConfig } from 'playwright/test';
+import { getGlobalHookLoader, type PlaywrightConfig } from '../../packages/core/src/helpers/playwright-internals.js';
 
-vi.mock('../../packages/core/src/helpers/playwright-config.js', () => ({ loadGlobalHookFn: vi.fn() }));
+vi.mock('../../packages/core/src/helpers/playwright-internals.js', () => ({ getGlobalHookLoader: vi.fn() }));
 
 interface HookResults {
     /** What each setup file returns: `returns` makes it return a teardown function, `fails` makes it throw */
@@ -16,8 +17,8 @@ interface HookResults {
  */
 function makeGlobalSetupManager({ setups = {} }: HookResults = {}) {
     const steps: string[] = [];
-    const config = { name: 'playwright config' };
-    vi.mocked(loadGlobalHookFn).mockReturnValue((_playwrightConfig, file) =>
+    const config = { name: 'playwright config' } as unknown as FullConfig;
+    vi.mocked(getGlobalHookLoader).mockReturnValue((_playwrightConfig, file) =>
         Promise.resolve(((givenConfig: unknown) => {
             expect(givenConfig).toBe(config);
             if (file.startsWith('teardown')) {
@@ -101,7 +102,7 @@ describe('GlobalSetupManager', () => {
     it('stops only after the setup files still running have finished', async () => {
         const { globalSetupManager, steps, playwrightConfig } = makeGlobalSetupManager();
         let finishSetup = () => {};
-        vi.mocked(loadGlobalHookFn).mockReturnValue((_playwrightConfig, file) =>
+        vi.mocked(getGlobalHookLoader).mockReturnValue((_playwrightConfig, file) =>
             Promise.resolve((() => {
                 if (file === 'teardown.ts') return void steps.push('teardown');
                 return new Promise<void>((resolve) => {
@@ -125,7 +126,7 @@ describe('GlobalSetupManager', () => {
     it('rejects when the global hook loader cannot be loaded, and stops without running anything', async () => {
         const { globalSetupManager, addLoading, playwrightConfig } = makeGlobalSetupManager();
         const error = new Error('no hook loader');
-        vi.mocked(loadGlobalHookFn).mockImplementation(() => {
+        vi.mocked(getGlobalHookLoader).mockImplementation(() => {
             throw error;
         });
 

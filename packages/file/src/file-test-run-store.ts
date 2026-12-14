@@ -1,21 +1,14 @@
-import { injectable, inject, injectFromBase } from 'inversify';
-import { BaseTestRunCreator, TestStatus } from '@playwright-orchestrator/core';
-import type { TestItem, TestSortItem, TestRun } from '@playwright-orchestrator/core';
+import { injectable, inject } from 'inversify';
+import { TestStatus } from '@playwright-orchestrator/core';
+import type { TestItem, TestSortItem, TestRun, TestRunStore } from '@playwright-orchestrator/core';
 import { FileStore } from './file-store.js';
 import { FILE_STORE } from './symbols.js';
 
 @injectable()
-@injectFromBase({ extendProperties: true, extendConstructorArguments: false })
-export class FileTestRunCreator extends BaseTestRunCreator {
-    constructor(@inject(FILE_STORE) private readonly store: FileStore) {
-        super();
-    }
+export class FileTestRunStore implements TestRunStore {
+    constructor(@inject(FILE_STORE) private readonly store: FileStore) {}
 
-    override get reverseSortOrder(): boolean {
-        return true;
-    }
-
-    async loadTestInfos(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
+    async loadTestHistories(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
         const histories = await this.store.withHistory(async (history) => {
             const histories = await history.read();
             const missing = tests.filter((test) => !histories[test.testId]);
@@ -34,7 +27,8 @@ export class FileTestRunCreator extends BaseTestRunCreator {
         );
     }
 
-    async saveRunData(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
-        await this.store.createRun(runId, testRun, tests);
+    async saveRun(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
+        // Claims pop from the end of the queue
+        await this.store.createRun(runId, testRun, tests.toReversed());
     }
 }

@@ -1,4 +1,5 @@
 import type { TestItem, TestRunConfig } from '../types/adapters.js';
+import type { RecordResult } from './result-recording.js';
 
 export interface RemainingCounters {
     remainingCount: number;
@@ -21,4 +22,9 @@ export interface ShardHandler {
     /** Moves the current shard's `aliveUntil` forward, so its claimed tests are not queued again while it runs */
     heartbeat(): Promise<void>;
     getRemainingCounters(): Promise<RemainingCounters>;
+    /**
+     * Loads, records and stores the test history and report row in one atomic step, then releases the test's claim;
+     * see docs/architecture/adapters.md
+     */
+    recordTestResult(test: TestItem, record: RecordResult): Promise<void>;
 }

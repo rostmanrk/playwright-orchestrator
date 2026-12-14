@@ -1,6 +1,6 @@
-import { injectable, inject, injectFromBase } from 'inversify';
-import { BaseTestRunCreator, TestStatus } from '@playwright-orchestrator/core';
-import type { TestItem, TestRun, TestSortItem } from '@playwright-orchestrator/core';
+import { injectable, inject } from 'inversify';
+import { TestStatus } from '@playwright-orchestrator/core';
+import type { TestItem, TestRun, TestRunStore, TestSortItem } from '@playwright-orchestrator/core';
 import type { CreateArgs } from './create-args.js';
 import { MongoConnection } from './mongo-connection.js';
 import type { TestInfoDocument, TestRunDocument } from './types.js';
@@ -8,8 +8,7 @@ import { MONGO_CONFIG, MONGO_CONNECTION } from './symbols.js';
 import { generateRunId, generateTestId } from './helpers.js';
 
 @injectable()
-@injectFromBase({ extendProperties: true, extendConstructorArguments: false })
-export class MongoTestRunCreator extends BaseTestRunCreator {
+export class MongoTestRunStore implements TestRunStore {
     private readonly runsCollection: string;
     private readonly testsCollection: string;
     private readonly testsInfoCollection: string;
@@ -17,7 +16,6 @@ export class MongoTestRunCreator extends BaseTestRunCreator {
     private readonly connection: MongoConnection;
 
     constructor(@inject(MONGO_CONFIG) args: CreateArgs, @inject(MONGO_CONNECTION) connection: MongoConnection) {
-        super();
         this.connection = connection;
         this.runsCollection = `${args.collectionNamePrefix}_test_runs`;
         this.testsCollection = `${args.collectionNamePrefix}_tests`;
@@ -25,11 +23,11 @@ export class MongoTestRunCreator extends BaseTestRunCreator {
         this.debug = args.debug ?? false;
     }
 
-    async loadTestInfos(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
+    async loadTestHistories(tests: TestItem[]): Promise<Map<string, TestSortItem>> {
         const testInfo = this.connection.db.collection<TestInfoDocument>(this.testsInfoCollection);
-        const testInfoMap = new Map<string, TestSortItem>();
+        const testHistories = new Map<string, TestSortItem>();
         for (const { testId } of tests) {
-            if (!testInfoMap.has(testId)) {
+            if (!testHistories.has(testId)) {
                 const item = await testInfo.findOneAndUpdate(
                     { _id: testId },
                     {
@@ -42,16 +40,16 @@ export class MongoTestRunCreator extends BaseTestRunCreator {
                     },
                     { upsert: true, returnDocument: 'after' },
                 );
-                testInfoMap.set(testId, {
+                testHistories.set(testId, {
                     ema: item!.ema,
                     fails: item!.history.filter((h) => h.status === TestStatus.Failed).length,
                 });
             }
         }
-        return testInfoMap;
+        return testHistories;
     }
 
-    async saveRunData(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
+    async saveRun(runId: string, testRun: TestRun, tests: TestItem[]): Promise<void> {
         const now = new Date();
         const run: TestRunDocument = {
             _id: generateRunId(runId),

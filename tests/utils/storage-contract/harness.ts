@@ -11,12 +11,12 @@ import type {
 } from '../../../packages/core/src/types/adapters.js';
 import type { TestStatus } from '../../../packages/core/src/types/test-info.js';
 import type { ReporterTestRun, ReporterTestRunInfo } from '../../../packages/core/src/types/test-info.js';
-import type { Adapter } from '../../../packages/core/src/adapters/adapter.js';
+import type { ReportReader } from '../../../packages/core/src/adapters/report-reader.js';
 import { recordResult } from '../../../packages/core/src/adapters/result-recording.js';
 import type { Initializer } from '../../../packages/core/src/adapters/initializer.js';
 import type { RunInfoLoader } from '../../../packages/core/src/adapters/run-info-loader.js';
 import type { ShardHandler } from '../../../packages/core/src/adapters/shard-handler.js';
-import type { TestRunCreator } from '../../../packages/core/src/adapters/test-run-creator.js';
+import { TestRunCreator } from '../../../packages/core/src/adapters/test-run-creator.js';
 import { makeProject } from '../factories.js';
 
 interface PluginModule {
@@ -126,6 +126,7 @@ export function createHarness(getStorageOptions: () => string[]) {
         const container = await openContainer(runId, 'create', {});
         const loader: RunInfoLoader = { load: () => Promise.resolve(runInfo) };
         container.bind<RunInfoLoader>(SYMBOLS.RunInfoLoader).toConstantValue(loader);
+        container.bind<TestRunCreator>(SYMBOLS.TestRunCreator).to(TestRunCreator);
         await container.get<TestRunCreator>(SYMBOLS.TestRunCreator).create({
             runId,
             args: [],
@@ -138,11 +139,11 @@ export function createHarness(getStorageOptions: () => string[]) {
     async function openShard(runId: string, shardId: string, options: ShardOptions = {}) {
         const container = await openContainer(runId, shardId, options);
         const shardHandler = container.get<ShardHandler>(SYMBOLS.ShardHandler);
-        const adapter = container.get<Adapter>(SYMBOLS.Adapter);
+        const reportReader = container.get<ReportReader>(SYMBOLS.ReportReader);
         let config: TestRunConfig | undefined;
         const shard = {
             shardHandler,
-            adapter,
+            reportReader,
             async start() {
                 config = await shardHandler.startShard();
                 return config;
@@ -156,7 +157,7 @@ export function createHarness(getStorageOptions: () => string[]) {
             counters: () => shardHandler.getRemainingCounters(),
             save(test: TestItem, status: TestStatus, duration: number) {
                 const item = { status, duration, updated: Date.now() };
-                return adapter.recordTestResult(runId, test, (testHistory) =>
+                return shardHandler.recordTestResult(test, (testHistory) =>
                     recordResult(testHistory, item, config!.options.historyWindow, test),
                 );
             },

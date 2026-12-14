@@ -3,7 +3,7 @@ import { loadPlugins } from '../helpers/plugin.js';
 import { generateReport, REPORTERS } from '../reporters/reporter-factory.js';
 import { handle } from './command-hoc.js';
 import { program } from './program.js';
-import type { Adapter } from '../adapters/adapter.js';
+import type { ReportReader } from '../adapters/report-reader.js';
 import { SYMBOLS } from '../symbols.js';
 import { TestStatus } from '../types/test-info.js';
 import { Container } from 'inversify';
@@ -19,8 +19,8 @@ export default async () => {
             .action(
                 handle(async (container: Container, options) => {
                     await register(container, options);
-                    const adapter = container.get<Adapter>(SYMBOLS.Adapter);
-                    const reportData = await adapter.getReportData(options.runId);
+                    const reportReader = container.get<ReportReader>(SYMBOLS.ReportReader);
+                    const reportData = await reportReader.getReportData(options.runId);
                     if (options.failOnTestFailure && reportData.tests.some((t) => t.status === TestStatus.Failed)) {
                         process.exitCode = 1;
                     }

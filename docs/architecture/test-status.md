@@ -51,10 +51,10 @@ Reasons: [ADR 0004](../decisions/0004-missing-results-saved-as-failed.md). The s
 
 The duration saved for an entry is the sum of the durations of all its results: every retry of every child in every project and repeat. This is the time the entry cost the shard.
 
-When nothing was reported at all, the duration falls back to the entry's scheduled estimate (`test.ema`) so the EMA is not pulled towards zero by a test that did not run. The duration then goes to `recordResult` in [result-recording.ts](../../packages/core/src/adapters/result-recording.ts), which computes the new EMA, history and report row inside the adapter's `recordTestResult`. See [scheduling.md](scheduling.md).
+When nothing was reported at all, the duration falls back to the entry's scheduled estimate (`test.ema`) so the EMA is not pulled towards zero by a test that did not run. The duration then goes to `recordResult` in [result-recording.ts](../../packages/core/src/adapters/result-recording.ts), which computes the new EMA, history and report row inside the shard handler's `recordTestResult`. See [scheduling.md](scheduling.md).
 
 ## Saving
 
-When Playwright exits, the batch process calls `adapter.recordTestResult` for every test of the batch in parallel and waits for all of them, even when one fails. Core appends a history item (status, duration, host time), trims the history to `--history-window` and computes the new EMA and the report; the adapter stores them atomically, and the test no longer counts as claimed. The console shows the batch as passed only if every test was reported and saved, so a batch whose tests did not all report is shown as failed even though their results were saved.
+When Playwright exits, the batch process calls `shardHandler.recordTestResult` for every test of the batch in parallel and waits for all of them, even when one fails. Core appends a history item (status, duration, host time), trims the history to `--history-window` and computes the new EMA and the report; the adapter stores them atomically, and the test no longer counts as claimed. The console shows the batch as passed only if every test was reported and saved, so a batch whose tests did not all report is shown as failed even though their results were saved.
 
 The batch process returns the entry outcomes whose results were saved to the runner. The runner prints the shard summary from the outcomes of every batch, and the shard passed when every outcome passed; `--fail-on-test-failure` uses that.

@@ -79,11 +79,6 @@ export interface GetTestIdParams {
     annotations: TestDetailsAnnotation[];
 }
 
-export interface SortTestsOptions {
-    historyWindow: number;
-    reverse?: boolean;
-}
-
 export interface TestSortItem {
     ema: number;
     fails: number;

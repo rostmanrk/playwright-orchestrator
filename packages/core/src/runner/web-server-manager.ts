@@ -2,7 +2,7 @@ import { inject, injectable } from 'inversify';
 import { SYMBOLS } from '../symbols.js';
 import { TestExecutionReporter } from './test-execution-reporter.js';
 import type { EnvironmentPart } from './environment-part.js';
-import { loadPlaywrightModule, type PlaywrightConfig } from '../helpers/playwright-config.js';
+import { createWebServer, type PlaywrightConfig, type WebServerReporter } from '../helpers/playwright-internals.js';
 
 @injectable()
 export class WebServerManager {
@@ -12,25 +12,23 @@ export class WebServerManager {
     start(playwrightConfig: PlaywrightConfig): EnvironmentPart<void> {
         if (!playwrightConfig.webServers?.length) return { ready: Promise.resolve(), stop: () => Promise.resolve() };
 
-        const { webServer } = loadPlaywrightModule('playwright/lib/plugins');
-
-        const minimalReporter = {
+        const serverOutput: WebServerReporter = {
             onStdOut: (text: string) => this.reporter.info(text),
             onStdErr: (text: string) => this.reporter.error(text),
         };
 
-        const plugins = playwrightConfig.webServers.map((server: any) =>
-            webServer({ ...server, url: server.url || `http://localhost:${server.port}` }),
+        const servers = playwrightConfig.webServers.map((server) =>
+            createWebServer({ ...server, url: server.url || `http://localhost:${server.port}` }),
         );
 
-        const ready = Promise.all(
-            plugins.map((plugin: any) => plugin.setup(null, playwrightConfig.configDir, minimalReporter)),
-        ).then(() => {});
+        const ready = Promise.all(servers.map((server) => server.setup(playwrightConfig.configDir, serverOutput))).then(
+            () => {},
+        );
         this.reporter.addLoading('[ Starting web servers ]', ready);
         return {
             ready,
             stop: async () => {
-                await Promise.all(plugins.map((plugin: any) => plugin.teardown()));
+                await Promise.all(servers.map((server) => server.teardown()));
             },
         };
     }
