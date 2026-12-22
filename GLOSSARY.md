@@ -1,5 +1,13 @@
 # Glossary
 
+**Run**: one test run, made by `create` and named by its run ID. Every shard that runs it and every [repeat run](#repeat-run) of it belong to the same run.
+
+**Project**: a Playwright project from the user's Playwright config, such as `chromium`.
+
+**Repeat run**: a later pass over a finished [run](#run) that queues its failed tests and the tests of dead shards again. It is an attempt within the same run, not a new run.
+
+**Scheduling data**: what a storage adapter keeps so shards can share a run: the queue, the claims, the results, the shards and the test histories. Avoid: run data.
+
 **Test history**: a test's EMA and its last results (up to the history window), shared by every run. Scheduling orders tests by it, and the report counts fails from it.
 
 **Serial group**: a `describe` (or file) in serial mode, stored and scheduled as one entry. Its tests are the group's children; each reports the group's test ID and is told apart by its title path.
