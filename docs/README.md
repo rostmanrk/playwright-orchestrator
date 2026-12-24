@@ -36,6 +36,7 @@ Each file in `decisions/` records one design choice and the reason for it. The a
 15. [0015. Private, complete error logs](decisions/0015-private-complete-error-logs.md)
 16. [0016. Auto batch mode](decisions/0016-auto-batch-mode.md)
 17. [0017. The run config is stored as JSON and holds the counters](decisions/0017-run-config-stored-as-json.md)
+18. [0018. Telemetry goes to an optional sink, not through the storage contract](decisions/0018-telemetry-sink.md)
 
 ## Adding an ADR
 
