@@ -1,0 +1,17 @@
+name: Notify backstage
+
+# Starts the workflow in the private repo that moves its submodule to the latest main
+on:
+    push:
+        branches: [main]
+
+permissions: {}
+
+jobs:
+    notify:
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        steps:
+            - run: gh workflow run bump-submodule.yml -R rostmanrk/playwright-orchestrator-backstage --ref main
+              env:
+                  GH_TOKEN: ${{ secrets.BACKSTAGE_TOKEN }}
